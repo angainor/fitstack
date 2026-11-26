@@ -1,0 +1,11 @@
+{
+  "name": "fitstack",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Compare FIT, TCX and GPX activities side by side in the browser",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node tools/bundle.mjs"
+  }
+}

@@ -1,0 +1,290 @@
+import json
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import serve
+
+
+class WorkoutApiTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.old_workouts = serve.WORKOUTS
+        self.old_attachments = serve.ATTACHMENTS
+        self.old_comparisons = serve.COMPARISONS
+        self.old_activity_cache = serve.ACTIVITY_CACHE
+        serve.WORKOUTS = Path(self.temp.name) / "workouts"
+        serve.ATTACHMENTS = serve.WORKOUTS / "attachments.json"
+        serve.COMPARISONS = Path(self.temp.name) / "comparisons"
+        serve.ACTIVITY_CACHE = Path(self.temp.name) / "activity-cache"
+        serve.WORKOUTS.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(self.restore_paths)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), serve.WorkoutHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.stop_server)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def restore_paths(self):
+        serve.WORKOUTS = self.old_workouts
+        serve.ATTACHMENTS = self.old_attachments
+        serve.COMPARISONS = self.old_comparisons
+        serve.ACTIVITY_CACHE = self.old_activity_cache
+
+    def stop_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def request(self, method, path, payload=None):
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = Request(
+            self.base + path,
+            data=data,
+            method=method,
+            headers={"Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+
+    def request_raw(self, method, path, payload=None, headers=None):
+        request = Request(
+            self.base + path,
+            data=payload,
+            method=method,
+            headers=headers or {},
+        )
+        with urlopen(request, timeout=5) as response:
+            return response.status, response.read()
+
+    def test_template_and_attachment_roundtrip(self):
+        status, saved = self.request("POST", "/api/workouts", {
+            "name": "Threshold test",
+            "intervals": [
+                {"type": "warmup", "duration": 120},
+                {"type": "work", "duration": 240},
+            ],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["template"]["slug"], "threshold-test")
+        self.assertTrue((serve.WORKOUTS / "threshold-test.json").exists())
+
+        _, listed = self.request("GET", "/api/workouts")
+        self.assertEqual(len(listed["templates"]), 1)
+        self.assertEqual(listed["templates"][0]["name"], "Threshold test")
+
+        _, attached = self.request("POST", "/api/attachments", {
+            "activityKey": "ride.fit",
+            "slug": "threshold-test",
+        })
+        self.assertEqual(attached["attachments"]["ride.fit"], "threshold-test")
+
+        _, attachments = self.request("GET", "/api/attachments")
+        self.assertEqual(attachments["attachments"]["ride.fit"], "threshold-test")
+
+        status, _ = self.request("DELETE", "/api/workouts/threshold-test")
+        self.assertEqual(status, 200)
+        _, after = self.request("GET", "/api/attachments")
+        self.assertEqual(after["attachments"], {})
+
+    def test_repeat_group_roundtrip(self):
+        status, saved = self.request("POST", "/api/workouts", {
+            "name": "Repeated pairs",
+            "intervals": [
+                {"type": "warmup", "duration": 300},
+                {
+                    "type": "repeat",
+                    "repeat": 3,
+                    "intervals": [
+                        {"type": "work", "duration": 240},
+                        {"type": "recovery", "duration": 120},
+                    ],
+                },
+                {"type": "cooldown", "duration": 300},
+            ],
+        })
+        self.assertEqual(status, 200)
+        group = saved["template"]["intervals"][1]
+        self.assertEqual(group["type"], "repeat")
+        self.assertEqual(group["repeat"], 3)
+        self.assertEqual([entry["type"] for entry in group["intervals"]],
+                         ["work", "recovery"])
+
+        _, listed = self.request("GET", "/api/workouts")
+        self.assertEqual(listed["templates"][0]["intervals"][1]["repeat"], 3)
+
+    def test_distance_interval_roundtrip(self):
+        status, saved = self.request("POST", "/api/workouts", {
+            "name": "Distance repeats",
+            "intervals": [
+                {"type": "warmup", "duration": 300},
+                {
+                    "type": "repeat",
+                    "repeat": 8,
+                    "intervals": [
+                        {"type": "work", "distance": 400},
+                        {"type": "recovery", "duration": 90},
+                    ],
+                },
+            ],
+        })
+        self.assertEqual(status, 200)
+        group = saved["template"]["intervals"][1]
+        self.assertEqual(group["intervals"][0], {"type": "work", "distance": 400})
+        self.assertEqual(group["intervals"][1], {"type": "recovery", "duration": 90})
+
+    def test_interval_needs_exactly_one_measure(self):
+        for interval in (
+            {"type": "work"},
+            {"type": "work", "duration": 60, "distance": 400},
+            {"type": "work", "distance": 0},
+        ):
+            with self.subTest(interval=interval), self.assertRaises(HTTPError) as context:
+                self.request("POST", "/api/workouts", {
+                    "name": "Bad measure",
+                    "intervals": [interval],
+                })
+            self.assertEqual(context.exception.code, 400)
+
+    def test_invalid_interval_is_rejected(self):
+        with self.assertRaises(HTTPError) as context:
+            self.request("POST", "/api/workouts", {
+                "name": "Bad",
+                "intervals": [{"type": "sprint", "duration": 60}],
+            })
+        self.assertEqual(context.exception.code, 400)
+
+    def test_invalid_repeat_count_is_rejected(self):
+        with self.assertRaises(HTTPError) as context:
+            self.request("POST", "/api/workouts", {
+                "name": "Bad repeat",
+                "intervals": [{
+                    "type": "repeat",
+                    "repeat": 0,
+                    "intervals": [{"type": "work", "duration": 60}],
+                }],
+            })
+        self.assertEqual(context.exception.code, 400)
+
+    def test_comparison_roundtrip(self):
+        state = {
+            "version": 1,
+            "activities": [
+                {"key": "a.fit", "name": "A"},
+                {"key": "b.fit", "name": "B"},
+            ],
+            "visible": ["a.fit"],
+            "compare": ["a.fit", "b.fit"],
+            "baseline": "a.fit",
+            "options": {
+                "xMode": "distance",
+                "smoothing": 15,
+                "metrics": ["hr", "pace"],
+            },
+        }
+        status, saved = self.request("POST", "/api/comparisons", {
+            "name": "Sunday long run",
+            "state": state,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["comparison"]["slug"], "sunday-long-run")
+        self.assertTrue((serve.COMPARISONS / "sunday-long-run.json").exists())
+
+        _, listed = self.request("GET", "/api/comparisons")
+        self.assertEqual(len(listed["comparisons"]), 1)
+        self.assertEqual(listed["comparisons"][0]["name"], "Sunday long run")
+
+        _, loaded = self.request("GET", "/api/comparisons/sunday-long-run")
+        self.assertEqual(loaded["comparison"]["state"]["visible"], ["a.fit"])
+        self.assertEqual(
+            loaded["comparison"]["state"]["options"]["xMode"], "distance",
+        )
+
+        status, _ = self.request("DELETE", "/api/comparisons/sunday-long-run")
+        self.assertEqual(status, 200)
+        _, after = self.request("GET", "/api/comparisons")
+        self.assertEqual(after["comparisons"], [])
+
+    def test_activity_cache_roundtrip(self):
+        body = b"fake fit contents"
+        status, raw = self.request_raw(
+            "POST",
+            "/api/activity-cache",
+            body,
+            {
+                "Content-Type": "application/octet-stream",
+                "X-File-Name": "morning%20ride.fit",
+            },
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(raw)
+        file_id = payload["file"]["id"]
+        self.assertTrue(serve.CACHE_ID_RE.fullmatch(file_id))
+        self.assertEqual(payload["file"]["name"], "morning ride.fit")
+        self.assertEqual(payload["file"]["size"], len(body))
+        self.assertTrue((serve.ACTIVITY_CACHE / file_id).exists())
+
+        status, data = self.request_raw("GET", f"/api/activity-cache/{file_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, body)
+
+        state = {
+            "version": 1,
+            "activities": [
+                {"key": "morning ride.fit", "name": "Morning ride", "cache": file_id},
+            ],
+            "visible": ["morning ride.fit"],
+            "compare": ["morning ride.fit"],
+            "baseline": "morning ride.fit",
+            "options": {"xMode": "time", "smoothing": 0, "metrics": ["hr"]},
+        }
+        status, _ = self.request("POST", "/api/comparisons", {
+            "name": "Cached activities",
+            "state": state,
+        })
+        self.assertEqual(status, 200)
+        _, loaded = self.request("GET", "/api/comparisons/cached-activities")
+        self.assertEqual(
+            loaded["comparison"]["state"]["activities"][0]["cache"], file_id,
+        )
+
+        with self.assertRaises(HTTPError) as context:
+            self.request_raw(
+                "POST", "/api/activity-cache", b"nope",
+                {"X-File-Name": "ride.txt"},
+            )
+        self.assertEqual(context.exception.code, 400)
+
+        with self.assertRaises(HTTPError) as context:
+            self.request_raw("GET", f"/api/activity-cache/{'0' * 64}.fit")
+        self.assertEqual(context.exception.code, 404)
+
+        bad_state = {
+            "activities": [{"key": "a.fit", "cache": "not-a-cache-id"}],
+        }
+        with self.assertRaises(HTTPError) as context:
+            self.request("POST", "/api/comparisons", {
+                "name": "Bad cache",
+                "state": bad_state,
+            })
+        self.assertEqual(context.exception.code, 400)
+
+    def test_comparison_requires_name_and_state(self):
+        for payload in (
+            {"name": "No state"},
+            {"state": {"activities": [{"key": "a.fit"}]}},
+            {"name": "No activities", "state": {"activities": []}},
+        ):
+            with self.subTest(payload=payload), self.assertRaises(HTTPError) as context:
+                self.request("POST", "/api/comparisons", payload)
+            self.assertEqual(context.exception.code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

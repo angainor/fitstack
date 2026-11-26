@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildComparisonSnapshot,
+  resolveComparisonSnapshot,
+} from '../js/comparison-state.js';
+
+const activities = [
+  { id: 'a', sourceName: 'a.fit', name: 'A' },
+  { id: 'b', sourceName: 'b.fit', name: 'B' },
+];
+
+test('comparison state: snapshot keeps activity keys and view state', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities,
+    visible: new Set(['a']),
+    compareSelection: new Set(['a', 'b']),
+    baselineId: 'a',
+    options: { xMode: 'distance', smoothing: 15, metrics: new Set(['hr', 'pace']) },
+  });
+
+  assert.deepEqual(snapshot.activities, [
+    { key: 'a.fit', name: 'A' },
+    { key: 'b.fit', name: 'B' },
+  ]);
+  assert.deepEqual(snapshot.visible, ['a.fit']);
+  assert.deepEqual(snapshot.compare, ['a.fit', 'b.fit']);
+  assert.equal(snapshot.baseline, 'a.fit');
+  assert.deepEqual(snapshot.options, {
+    xMode: 'distance', smoothing: 15, metrics: ['hr', 'pace'],
+  });
+});
+
+test('comparison state: restore reports missing files and maps ids', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities,
+    visible: new Set(['b']),
+    compareSelection: new Set(['a', 'b']),
+    baselineId: 'b',
+    options: { xMode: 'time', smoothing: 5, metrics: new Set(['hr']) },
+  });
+
+  const resolved = resolveComparisonSnapshot(snapshot, activities);
+  assert.deepEqual(resolved.missing, []);
+  assert.deepEqual(resolved.visibleIds, ['b']);
+  assert.deepEqual(resolved.compareIds, ['a', 'b']);
+  assert.equal(resolved.baselineId, 'b');
+  assert.deepEqual(resolved.options, {
+    xMode: 'time', smoothing: 5, metrics: ['hr'],
+  });
+
+  const partial = resolveComparisonSnapshot(snapshot, [activities[0]]);
+  assert.deepEqual(partial.missing, ['B']);
+  assert.deepEqual(partial.visibleIds, []);
+  assert.deepEqual(partial.compareIds, ['a']);
+
+  const none = resolveComparisonSnapshot(snapshot, []);
+  assert.deepEqual(none.missing, ['A', 'B']);
+  assert.deepEqual(none.visibleIds, []);
+  assert.deepEqual(none.compareIds, []);
+  assert.equal(none.baselineId, null);
+});
+
+test('comparison state: snapshot carries cached activity file ids', () => {
+  const cacheId = `${'a'.repeat(64)}.fit`;
+  const snapshot = buildComparisonSnapshot({
+    activities: [
+      { ...activities[0], cache: `${'b'.repeat(64)}.fit` },
+      activities[1],
+    ],
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { xMode: 'time', smoothing: 0, metrics: new Set(['hr']) },
+    cacheById: new Map([['a', cacheId]]),
+  });
+
+  assert.equal(snapshot.activities[0].cache, cacheId);
+  assert.equal('cache' in snapshot.activities[1], false);
+
+  const preserved = buildComparisonSnapshot({
+    activities: [{ ...activities[0], cache: cacheId }],
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { xMode: 'time', smoothing: 0, metrics: new Set(['hr']) },
+  });
+  assert.equal(preserved.activities[0].cache, cacheId);
+});

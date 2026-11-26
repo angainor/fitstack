@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0f14">
+  <meta name="color-scheme" content="dark light">
+  <title>FitStack — activity comparison</title>
+  <script>
+    (() => {
+      try {
+        const stored = localStorage.getItem('overlay-theme');
+        const theme = stored === 'light' || stored === 'dark'
+          ? stored
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme;
+      } catch (_) {
+        // Keep the dark default.
+      }
+    })();
+  </script>
+  <meta name="description" content="Compare FIT, TCX and GPX activities side by side: heart rate, power, speed, cadence and elevation.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f14'/%3E%3Cpath d='M12 40h8l6-18 8 28 7-20h11' fill='none' stroke='%234DABF7' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/workouts.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 15h3l2.5-7 4 11 3-7H21"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>FitStack</h1>
+          <p>Compare FIT · TCX · GPX</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="progress" class="progress" role="status" aria-live="polite"></span>
+        <button class="btn btn-primary" type="button" data-action="add">Add files</button>
+        <button class="btn" type="button" data-action="folder">Load folder</button>
+        <a class="btn btn-ghost" href="workouts.html" target="_blank" rel="noopener"
+          data-templates-link>Workouts</a>
+        <button class="btn btn-ghost" type="button" data-action="demo">Demo</button>
+        <button id="theme-toggle" class="btn btn-ghost theme-toggle" type="button"
+          aria-label="Switch to light mode" title="Switch to light mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4
+              M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+          </svg>
+        </button>
+        <button id="clear-all" class="btn btn-ghost btn-danger" type="button" disabled>Clear</button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <main class="main">
+        <section id="comparison-control" class="comparison-bar card" hidden>
+          <span class="setting-label">Saved comparison</span>
+          <div class="comparison-row">
+            <input id="comparison-name" class="filter-input comparison-name" type="text"
+              maxlength="80" placeholder="Name" autocomplete="off">
+            <select id="comparison-select" class="select" aria-label="Saved comparisons"></select>
+            <button id="comparison-save" class="btn btn-sm" type="button">Save</button>
+            <button id="comparison-load" class="btn btn-sm" type="button" disabled>Load</button>
+            <button id="comparison-delete" class="btn btn-sm btn-ghost btn-danger"
+              type="button" disabled>Delete</button>
+          </div>
+        </section>
+
+        <section id="empty-state" class="empty-state card">
+          <div class="empty-inner">
+            <div class="empty-graphic" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 32h7l4-14 6 21 5-16h14" opacity=".95"/>
+                <path d="M6 20h6l4 9 5-15 6 22 4-10h11" opacity=".35"/>
+              </svg>
+            </div>
+            <h2>Drop activity files to compare</h2>
+            <p>Compare heart rate, power, speed, cadence and elevation from multiple activities
+              on one synchronized timeline.</p>
+            <div class="empty-actions">
+              <button class="btn btn-primary" type="button" data-action="add">Add files</button>
+              <button class="btn" type="button" data-action="folder">Load folder</button>
+              <button class="btn btn-ghost" type="button" data-action="demo">Try the demo</button>
+            </div>
+            <p class="empty-hint">.fit · .tcx · .gpx · original .zip —
+              files stay in this browser.</p>
+          </div>
+        </section>
+
+        <section id="controls-section" class="card controls-card" hidden>
+          <div class="control control-baseline">
+            <label class="setting-label" for="baseline">Baseline for deltas</label>
+            <select id="baseline" class="select"></select>
+          </div>
+
+          <div class="control control-axis">
+            <span class="setting-label">X-axis</span>
+            <div class="segmented" role="group" aria-label="X-axis">
+              <button id="x-time" class="seg-btn is-active" type="button" data-mode="time"
+                aria-pressed="true">Elapsed time</button>
+              <button id="x-distance" class="seg-btn" type="button" data-mode="distance"
+                aria-pressed="false">Distance</button>
+            </div>
+          </div>
+
+          <div class="control control-smoothing">
+            <label class="setting-label" for="smoothing">Smoothing</label>
+            <select id="smoothing" class="select">
+              <option value="0">Raw</option>
+              <option value="5">5 s average</option>
+              <option value="15">15 s average</option>
+              <option value="30">30 s average</option>
+            </select>
+          </div>
+
+          <div class="control control-metrics">
+            <span class="setting-label">Metrics</span>
+            <div id="metric-toggles" class="metric-toggles" role="group" aria-label="Metrics"></div>
+          </div>
+
+          <p class="controls-hint">Drag to zoom · shift-drag to pan · scroll to zoom · double-click to reset.
+            Files are parsed locally; nothing is uploaded.</p>
+        </section>
+
+        <section id="stats-section" class="card stats-card" hidden>
+          <div class="card-head stats-head">
+            <div>
+              <h2>Activity list</h2>
+              <p class="muted small">Sorted by date. Deltas vs
+                <span id="baseline-name">the baseline</span>.</p>
+            </div>
+            <div class="filter-box">
+              <input id="activity-filter" class="filter-input" type="search"
+                placeholder="Filter by activity name…" aria-label="Filter activities by name"
+                autocomplete="off" spellcheck="false">
+              <div class="range-filter" role="group" aria-label="Distance range in kilometres">
+                <span class="range-label">Distance <span>km</span></span>
+                <input id="distance-min" class="filter-number" type="number" min="0" step="0.1"
+                  inputmode="decimal" placeholder="min" aria-label="Minimum distance in kilometres">
+                <span class="range-dash">–</span>
+                <input id="distance-max" class="filter-number" type="number" min="0" step="0.1"
+                  inputmode="decimal" placeholder="max" aria-label="Maximum distance in kilometres">
+              </div>
+              <div class="range-filter" role="group" aria-label="Average power range in watts">
+                <span class="range-label">Avg power <span>W</span></span>
+                <input id="power-min" class="filter-number" type="number" min="0" step="1"
+                  inputmode="numeric" placeholder="min" aria-label="Minimum average power in watts">
+                <span class="range-dash">–</span>
+                <input id="power-max" class="filter-number" type="number" min="0" step="1"
+                  inputmode="numeric" placeholder="max" aria-label="Maximum average power in watts">
+              </div>
+              <span id="filter-count" class="filter-count" aria-live="polite"></span>
+              <button id="hide-all" class="btn btn-ghost btn-sm" type="button">Hide all</button>
+            </div>
+          </div>
+          <div id="compare-bar" class="swim-pair-bar compare-bar">
+            <span id="compare-selection" class="muted small">Select 2–4 runs, swims or bikes</span>
+            <label id="compare-stroke-wrap" class="setting-label" for="compare-stroke" hidden>Stroke</label>
+            <select id="compare-stroke" class="select" hidden>
+              <option value="0">Freestyle</option>
+              <option value="1">Backstroke</option>
+              <option value="2">Breaststroke</option>
+              <option value="3">Butterfly</option>
+              <option value="5">Mixed</option>
+              <option value="6">IM</option>
+            </select>
+            <button id="compare-selected" class="btn btn-sm" type="button" disabled>
+              Compare selected
+            </button>
+          </div>
+          <div class="table-scroll">
+            <table class="stats-table">
+              <thead id="stats-columns">
+                <tr>
+                  <th>Activity</th>
+                  <th>Date <span class="sort-indicator" title="Newest first">↓</span></th>
+                  <th>Time</th>
+                  <th>Distance</th>
+                  <th>Heart rate <span class="th-sub">avg / max · bpm</span></th>
+                  <th>Power <span class="th-sub">avg / NP / max · W</span></th>
+                  <th>Speed <span class="th-sub">average</span></th>
+                  <th>Elev. gain <span class="th-sub">meters</span></th>
+                  <th>Cadence <span class="th-sub">rpm</span></th>
+                  <th>Calories <span class="th-sub">kcal</span></th>
+                </tr>
+              </thead>
+              <tbody id="stats-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="chart-stage" class="card chart-card" hidden>
+          <div class="card-head">
+            <div>
+              <h2>Charts</h2>
+              <p class="muted small" id="chart-subtitle">All activities share the same x-axis.
+                Hover for values.</p>
+            </div>
+          </div>
+          <div id="charts" class="charts"></div>
+          <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept=".fit,.tcx,.gpx,.zip" multiple hidden>
+  <input type="file" id="folder-input" webkitdirectory multiple hidden>
+
+  <div id="workouts-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-workouts></div>
+    <section class="modal-panel workouts-modal-panel" role="dialog" aria-modal="true"
+      aria-labelledby="workouts-title">
+      <header class="workouts-modal-head">
+        <div>
+          <p class="eyebrow">FitStack · Workouts</p>
+          <h2 id="workouts-title">Workouts</h2>
+        </div>
+        <button class="btn" type="button" data-close-workouts>Close</button>
+      </header>
+      <p id="workout-storage-note" class="muted small"></p>
+
+      <div class="workouts-grid">
+        <aside class="workouts-list">
+          <div class="list-head">
+            <h2>Workouts</h2>
+            <button id="new-template" class="btn btn-primary btn-sm" type="button">New</button>
+          </div>
+          <ul id="template-list"></ul>
+          <p id="api-note" class="muted small"></p>
+        </aside>
+
+        <section class="workouts-editor">
+          <form id="template-form">
+            <label class="field">
+              <span>Workout name</span>
+              <input id="template-name" type="text" maxlength="80" autocomplete="off"
+                placeholder="e.g. 3 × 8 min threshold or 8 × 400 m">
+            </label>
+
+            <div class="intervals-head">
+              <h2>Intervals</h2>
+              <div class="interval-buttons">
+                <button id="add-interval" class="btn btn-sm" type="button">Add interval</button>
+                <button id="add-repeat" class="btn btn-sm" type="button">Add repeat</button>
+              </div>
+            </div>
+            <p class="muted small">Time accepts <code>mm:ss</code> or seconds. Distance accepts
+              <code>400 m</code>, <code>1.0 km</code> or metres.</p>
+            <div id="interval-rows" class="interval-rows"></div>
+
+            <div class="editor-actions">
+              <button class="btn btn-primary" type="submit">Save workout</button>
+              <button id="delete-template" class="btn btn-danger" type="button" disabled>Delete</button>
+              <button id="export-workouts" class="btn" type="button">Export</button>
+              <button id="import-workouts" class="btn" type="button">Import</button>
+              <input id="import-workouts-file" type="file" accept=".json,application/json" multiple hidden>
+            </div>
+            <p id="editor-status" class="editor-status" role="status"></p>
+          </form>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-inner">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/>
+        <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+      </svg>
+      <p>Drop activities to compare</p>
+      <span>.fit · .tcx · .gpx · .zip</span>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

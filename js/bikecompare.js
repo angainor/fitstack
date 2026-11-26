@@ -1,0 +1,565 @@
+// Self-contained bike focus window for 2–4 rides.
+
+import { activityDuration, buildRunRoute } from './run.js';
+import { buildBikeIntervalData } from './bike.js';
+import {
+  escapeHtml,
+  fmtCadence,
+  fmtDate,
+  fmtDistance,
+  fmtDuration,
+  fmtElevation,
+  fmtHr,
+  fmtPower,
+} from './format.js';
+import {
+  buildFocusPlots,
+  decimalLabel,
+  focusPlotCss,
+  focusPlotScript,
+  intervalsWithTimes,
+  numberLabel,
+} from './focusplots.js';
+import { DEFAULT_HR_MIN } from './plot-axis.js';
+
+export function buildBikeCompareHtml(activities, {
+  dark = false,
+  palette = [],
+  templates = [],
+  attachments = {},
+} = {}) {
+  const bikes = activities.map((activity, index) => {
+    const activityKey = activity.sourceName || activity.name || activity.id;
+    const wantedSlug = attachments[activityKey] || '';
+    const template = templates.find((entry) => entry.slug === wantedSlug) || null;
+    const intervalData = buildBikeIntervalData(activity, { template });
+    const paletteEntry = palette.length ? palette[index % palette.length] : null;
+    return {
+      activity,
+      activityKey,
+      color: paletteEntry?.color || activity.color || '#4DABF7',
+      dash: [...(paletteEntry?.dash || activity.dash || [])],
+      intervals: intervalData.intervals,
+      intervalSource: intervalData.source,
+      templateSlug: template?.slug || '',
+      templateName: template?.name || '',
+      duration: activityDuration(activity) ?? activity.stats?.duration ?? 0,
+      route: buildRunRoute(activity),
+    };
+  });
+  const colors = dark ? {
+    bg: '#0b0f14', panel: '#131a23', panel2: '#0f151d', border: '#222c38',
+    text: '#e6edf3', muted: '#8b949e',
+  } : {
+    bg: '#f4f7fb', panel: '#ffffff', panel2: '#f1f5f9', border: '#e2e8f0',
+    text: '#0f172a', muted: '#64748b',
+  };
+  const bikeTypeColors = {
+    auto: '#38bdf8',
+    lap: colors.muted,
+    work: '#22c55e',
+    warmup: '#38bdf8',
+    recovery: '#a78bfa',
+    cooldown: '#fb7185',
+    rest: '#94a3b8',
+  };
+  const maxTime = Math.max(0, ...bikes.map((bike) => bike.duration));
+  const sliderMax = Math.max(1, Math.round(maxTime));
+  const maxIntervals = Math.max(0, ...bikes.map((bike) => bike.intervals.length));
+
+  const typeLabels = {
+    warmup: 'Warmup',
+    work: 'Work',
+    recovery: 'Recovery',
+    cooldown: 'Cooldown',
+    rest: 'Rest',
+    auto: 'Auto',
+    lap: 'Lap',
+  };
+  const typeOrder = ['warmup', 'work', 'recovery', 'cooldown', 'rest', 'auto', 'lap'];
+  const intervalCounts = new Map(typeOrder.map((type) => [type, 0]));
+  for (const bike of bikes) {
+    for (const lap of bike.intervals) {
+      intervalCounts.set(lap.type, (intervalCounts.get(lap.type) || 0) + 1);
+    }
+  }
+  const intervalTypeFilters = typeOrder.map((type) => {
+    const count = intervalCounts.get(type) || 0;
+    const disabled = count ? '' : ' disabled';
+    return `<label class="type-filter${count ? '' : ' is-empty'}">
+      <input type="checkbox" data-interval-filter="${type}"${count ? ' checked' : ''}${disabled}>
+      <span class="type-dot type-${type}"></span>
+      <span>${escapeHtml(typeLabels[type] || type)}</span>
+      <span class="type-count">${count}</span>
+    </label>`;
+  }).join('');
+
+  const intervalCells = (lap, bikeIndex) => {
+    if (!lap) return '<td class="muted">—</td>'.repeat(5);
+    return `<td data-lap-type="${lap.type}" data-bike="${bikeIndex}"
+        data-duration="${Number.isFinite(lap.timer) ? lap.timer : ''}"
+        data-power="${Number.isFinite(lap.power) ? lap.power : ''}"
+        data-hr="${Number.isFinite(lap.hr) ? lap.hr : ''}"
+        data-cadence="${Number.isFinite(lap.cadence) ? lap.cadence : ''}">
+        <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>
+      <td data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtDuration(lap.timer))}</span><span class="lap-off">—</span></td>
+      <td data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtPower(lap.power))}</span><span class="lap-off">—</span></td>
+      <td data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtHr(lap.hr))}</span><span class="lap-off">—</span></td>
+      <td data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtCadence(lap.cadence))}</span><span class="lap-off">—</span></td>`;
+  };
+  const intervalRows = Array.from({ length: maxIntervals }, (_, index) => {
+    const rowLaps = bikes.map((bike) => bike.intervals[index]);
+    const types = [...new Set(rowLaps.filter(Boolean).map((lap) => lap.type))];
+    return `<tr data-lap-types="${types.join(',')}">
+      <th scope="row" class="lap-num">${index + 1}</th>
+      ${rowLaps.map((lap, bikeIndex) => intervalCells(lap, bikeIndex)).join('')}
+    </tr>`;
+  }).join('');
+
+  const summarizeBike = (bike) => {
+    let timer = 0;
+    let powerSum = 0;
+    let powerTime = 0;
+    let hrSum = 0;
+    let hrTime = 0;
+    let cadenceSum = 0;
+    let cadenceTime = 0;
+    for (const lap of bike.intervals) {
+      const lapTimer = Number.isFinite(lap.timer) ? lap.timer : 0;
+      timer += lapTimer;
+      if (Number.isFinite(lap.power) && lapTimer > 0) {
+        powerSum += lap.power * lapTimer;
+        powerTime += lapTimer;
+      }
+      if (Number.isFinite(lap.hr) && lapTimer > 0) {
+        hrSum += lap.hr * lapTimer;
+        hrTime += lapTimer;
+      }
+      if (Number.isFinite(lap.cadence) && lapTimer > 0) {
+        cadenceSum += lap.cadence * lapTimer;
+        cadenceTime += lapTimer;
+      }
+    }
+    return {
+      timer,
+      power: powerTime > 0 ? powerSum / powerTime : null,
+      hr: hrTime > 0 ? hrSum / hrTime : null,
+      cadence: cadenceTime > 0 ? cadenceSum / cadenceTime : null,
+    };
+  };
+  const summaryCells = bikes.map((bike, bikeIndex) => {
+    const summary = summarizeBike(bike);
+    return `<td class="muted">Avg</td>
+      <td data-sum-bike="${bikeIndex}" data-sum-metric="time">${summary.timer > 0
+        ? escapeHtml(fmtDuration(summary.timer)) : '—'}</td>
+      <td data-sum-bike="${bikeIndex}" data-sum-metric="power">${escapeHtml(fmtPower(summary.power))}</td>
+      <td data-sum-bike="${bikeIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(summary.hr))}</td>
+      <td data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${escapeHtml(fmtCadence(summary.cadence))}</td>`;
+  }).join('');
+  const summaryRow = `<tr class="summary-row">
+    <th scope="row" class="lap-num">Summary</th>
+    ${summaryCells}
+  </tr>`;
+  const intervalHeaders = bikes.map((bike) => (
+    `<th colspan="5" style="color:${bike.color}">${escapeHtml(bike.activity.name)}</th>`
+  )).join('');
+  const intervalSubHeaders = bikes.map(() => (
+    '<th>Type</th><th>Time</th><th>Power</th><th>HR</th><th>Cadence</th>'
+  )).join('');
+  const intervalLabel = (bike) => {
+    if (bike.intervalSource === 'template') return `workout: ${bike.templateName}`;
+    if (bike.intervalSource === 'auto') return 'auto-detected power intervals';
+    if (bike.intervalSource === 'recorded') return 'recorded intervals';
+    return 'no intervals';
+  };
+
+  const cards = bikes.map((bike) => {
+    const stats = bike.activity.stats || {};
+    const templateOptions = templates.map((template) => (
+      `<option value="${escapeHtml(template.slug)}"${template.slug === bike.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
+    )).join('');
+    return `<section class="athlete" style="--accent:${bike.color}">
+      <div class="athlete-title">
+        <h2>${escapeHtml(bike.activity.name)}</h2>
+        <select class="template-select" data-activity-key="${escapeHtml(bike.activityKey)}"
+          data-current="${escapeHtml(bike.templateSlug)}"
+          aria-label="Workout for ${escapeHtml(bike.activity.name)}">
+          <option value="">No workout</option>${templateOptions}
+        </select>
+      </div>
+      <p class="meta">${escapeHtml(fmtDate(bike.activity.date))} · ${escapeHtml(intervalLabel(bike))}</p>
+      <dl>
+        <div><dt>Distance</dt><dd>${escapeHtml(fmtDistance(stats.distance))}</dd></div>
+        <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(bike.duration))}</dd></div>
+        <div><dt>Avg power</dt><dd>${escapeHtml(fmtPower(stats.avgPower))}</dd></div>
+        <div><dt>NP</dt><dd>${escapeHtml(fmtPower(stats.normalizedPower))}</dd></div>
+        <div><dt>Avg HR</dt><dd>${escapeHtml(fmtHr(stats.avgHr))}</dd></div>
+        <div><dt>Elev. gain</dt><dd>${escapeHtml(fmtElevation(stats.elevationGain))}</dd></div>
+      </dl>
+    </section>`;
+  }).join('');
+
+  const mapBikes = bikes.filter((bike) => bike.route.length > 1);
+  const hasMap = mapBikes.length >= 2;
+  const mapData = mapBikes.map((bike, index) => ({
+    key: `r${index}`,
+    route: bike.route,
+    duration: bike.duration,
+    color: bike.color,
+  }));
+  const readouts = mapBikes.map((bike, index) => (
+    `<span><i class="dot" style="background:${bike.color}"></i>
+      ${escapeHtml(bike.activity.name)} <b id="readout-r${index}">0:00</b></span>`
+  )).join('');
+  const mapSection = hasMap ? `
+    <section class="panel">
+      <h2>Route playback</h2>
+      <p class="sub">Outdoor GPS routes. Real elapsed time; the longest ride sets the slider.
+        Indoor rides have no map but are included in the interval table.</p>
+      <div id="run-map" class="run-map"></div>
+      <div class="playback">
+        <div class="playback-head"><strong id="playback-time">0:00</strong>
+          <span class="muted">longest ride ${escapeHtml(fmtDuration(maxTime))}</span></div>
+        <input id="time-slider" type="range" min="0" max="${sliderMax}"
+          step="1" value="0" aria-label="Real elapsed time">
+        <div class="readouts">${readouts}</div>
+      </div>
+    </section>` : `
+    <section class="panel">
+      <h2>Route playback</h2>
+      <p class="muted">No GPS routes for at least two selected rides; use the workout
+        intervals below.</p>
+    </section>`;
+
+  const tileUrl = dark
+    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+  const tileAttribution = dark
+    ? 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS user community'
+    : 'Tiles &copy; Esri &mdash; Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; OpenStreetMap contributors, and the GIS User Community';
+  const mapScript = hasMap ? `
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const data = ${JSON.stringify(mapData)};
+  const slider = document.getElementById('time-slider');
+  const clock = (seconds) => {
+    const total = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours
+      ? hours + ':' + String(minutes).padStart(2, '0') + ':' + String(secs).padStart(2, '0')
+      : minutes + ':' + String(secs).padStart(2, '0');
+  };
+  const positionAt = (route, seconds) => {
+    if (seconds <= route[0].t) return route[0];
+    if (seconds >= route[route.length - 1].t) return route[route.length - 1];
+    let low = 0;
+    let high = route.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (route[middle].t < seconds) low = middle + 1;
+      else high = middle;
+    }
+    const after = route[low];
+    const before = route[low - 1];
+    const span = after.t - before.t;
+    const fraction = span > 0 ? (seconds - before.t) / span : 0;
+    return {
+      lat: before.lat + fraction * (after.lat - before.lat),
+      lon: before.lon + fraction * (after.lon - before.lon),
+    };
+  };
+  let markers = null;
+  if (window.L) {
+    const map = L.map('run-map', { scrollWheelZoom: true });
+    L.tileLayer(${JSON.stringify(tileUrl)}, {
+      maxZoom: 18,
+      attribution: ${JSON.stringify(tileAttribution)},
+    }).addTo(map);
+    for (const item of data) {
+      L.polyline(item.route.map((point) => [point.lat, point.lon]), {
+        color: item.color, weight: 4, opacity: 0.9,
+      }).addTo(map);
+    }
+    const allPoints = data.flatMap((item) => item.route)
+      .map((point) => [point.lat, point.lon]);
+    map.fitBounds(L.latLngBounds(allPoints), { padding: [24, 24] });
+    markers = data.map((item) => L.circleMarker(
+      [item.route[0].lat, item.route[0].lon],
+      { radius: 8, color: '#fff', weight: 2, fillColor: item.color, fillOpacity: 1 },
+    ).addTo(map));
+  } else {
+    document.getElementById('run-map').innerHTML =
+      '<p class="map-error">Map unavailable: Leaflet/Esri basemap could not load (internet required).</p>';
+  }
+  const update = () => {
+    const seconds = Number(slider.value);
+    document.getElementById('playback-time').textContent = clock(seconds);
+    data.forEach((item, index) => {
+      const at = Math.min(seconds, item.duration);
+      document.getElementById('readout-' + item.key).textContent =
+        clock(at) + (seconds >= item.duration ? ' · finished' : '');
+      if (markers) {
+        const point = positionAt(item.route, at);
+        markers[index].setLatLng([point.lat, point.lon]);
+      }
+    });
+  };
+  slider.addEventListener('input', update);
+  update();
+})();
+</script>` : '';
+
+  const plotMetrics = [
+    { key: 'power', label: 'Power', short: 'Power', unit: 'W', plotFormat: 'integer',
+      value: (sample) => sample.power, format: numberLabel, minZero: true },
+    { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
+      value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
+    { key: 'speed', label: 'Speed', short: 'Speed', unit: 'km/h', plotFormat: 'decimal',
+      value: (sample) => (Number.isFinite(sample.speed) ? sample.speed * 3.6 : null),
+      format: decimalLabel, minZero: true },
+    { key: 'cadence', label: 'Cadence', short: 'Cadence', unit: 'rpm', plotFormat: 'integer',
+      value: (sample) => sample.cad, format: numberLabel, minZero: true },
+    { key: 'alt', label: 'Elevation', short: 'Elev', unit: 'm', plotFormat: 'integer',
+      value: (sample) => sample.alt, format: numberLabel },
+  ];
+  const plotSection = buildFocusPlots({
+    series: bikes.map((bike) => ({
+      name: bike.activity.name,
+      color: bike.color,
+      dash: bike.dash,
+      samples: bike.activity.samples || [],
+      intervals: intervalsWithTimes(bike.intervals),
+    })),
+    metrics: plotMetrics,
+    typeColors: bikeTypeColors,
+    colors,
+  });
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bike comparison — ${activities.length} rides</title>
+${hasMap ? '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">' : ''}
+<style>
+:root { color-scheme: ${dark ? 'dark' : 'light'}; }
+* { box-sizing: border-box; }
+body { margin:0; background:${colors.bg}; color:${colors.text};
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height:1.45; }
+.wrap { max-width:1480px; margin:0 auto; padding:32px 24px 48px; }
+header { padding-bottom:18px; border-bottom:1px solid ${colors.border}; margin-bottom:22px; }
+.eyebrow { margin:0; color:${colors.muted}; font-size:10px; font-weight:650;
+  letter-spacing:.12em; text-transform:uppercase; }
+h1 { margin:6px 0 4px; font-size:26px; letter-spacing:-.02em; }
+.sub { margin:0; color:${colors.muted}; font-size:12px; }
+.athletes { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+  gap:14px; margin-bottom:22px; }
+.athlete { background:${colors.panel}; border:1px solid ${colors.border};
+  border-top:3px solid var(--accent); border-radius:12px; padding:16px; }
+.athlete h2 { margin:0 0 3px; font-size:16px; }
+.athlete-title { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.template-select { max-width:180px; padding:4px 6px; border:1px solid ${colors.border};
+  border-radius:6px; background:${colors.panel2}; color:${colors.text}; font-size:11px; }
+.athlete .meta { margin:0; color:${colors.muted}; font-size:11px; }
+dl { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 0; }
+dt { color:${colors.muted}; font-size:9px; text-transform:uppercase; letter-spacing:.06em; }
+dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.panel { margin-top:18px; padding:16px; background:${colors.panel};
+  border:1px solid ${colors.border}; border-radius:12px; }
+.panel h2 { margin:0 0 8px; color:${colors.muted}; font-size:12px;
+  text-transform:uppercase; letter-spacing:.07em; }
+.muted { color:${colors.muted}; }
+.run-map { height:360px; margin:12px 0; border-radius:10px; overflow:hidden;
+  background:${colors.panel2}; border:1px solid ${colors.border}; }
+.map-error { margin:0; padding:24px; color:${colors.muted}; font-size:12px; }
+.playback { display:flex; flex-direction:column; gap:8px; }
+.playback-head { display:flex; justify-content:space-between; gap:12px; font-size:13px; }
+.playback input[type="range"] { width:100%; accent-color:${bikes[0]?.color || '#4DABF7'}; }
+.readouts { display:flex; gap:20px; flex-wrap:wrap; color:${colors.muted}; font-size:11px; }
+.readouts b { color:${colors.text}; font-variant-numeric:tabular-nums; }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; }
+.table-wrap { overflow-x:auto; }
+.interval-table { width:100%; min-width:1000px; border-collapse:collapse;
+  font-size:11px; font-variant-numeric:tabular-nums; }
+.interval-table th, .interval-table td { padding:7px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.interval-table th:first-child, .interval-table td:first-child { text-align:left; }
+.interval-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.interval-table .lap-num { font-weight:600; }
+.interval-table .summary-row td, .interval-table .summary-row th {
+  background: rgba(148, 163, 184, 0.08);
+  border-top: 1px solid ${colors.border};
+  font-weight: 650;
+}
+.type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
+  border-radius:999px; font-size:9px; font-weight:600; }
+.type-auto { color:#38bdf8; }
+.type-lap { color:${colors.muted}; }
+.type-work { color:#22c55e; }
+.type-warmup { color:#38bdf8; }
+.type-recovery { color:#a78bfa; }
+.type-cooldown { color:#fb7185; }
+.type-rest { color:#94a3b8; }
+.interval-controls { display:flex; justify-content:flex-end; margin:10px 0 8px; }
+.interval-filters { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center;
+  color:${colors.muted}; font-size:10px; }
+.filter-label { text-transform:uppercase; letter-spacing:.05em; }
+.type-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.type-filter.is-empty { opacity:.4; cursor:default; }
+.type-filter input { accent-color:${colors.text}; }
+.type-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.type-count { color:${colors.muted}; }
+.lap-off { display:none; }
+.interval-table td.is-type-off > .lap-value { display:none; }
+.interval-table td.is-type-off > .lap-off { display:inline; }
+.interval-table td.is-type-off .type-badge { opacity:.35; }
+.selectable tbody tr { cursor:pointer; }
+.selectable tbody tr.is-selected td,
+.selectable tbody tr.is-selected th {
+  background: rgba(77, 171, 247, 0.18);
+}
+${focusPlotCss(colors)}
+footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
+@media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
+</style></head>
+<body><div class="wrap">
+<header><p class="eyebrow">FitStack · Bike comparison</p>
+<h1>Bike comparison</h1>
+<p class="sub">${activities.length} rides · workout intervals · outdoor route playback</p></header>
+<div class="athletes">${cards}</div>
+${mapSection}
+${plotSection}
+<section class="panel">
+  <h2>Workout intervals</h2>
+  <p class="sub">Recorded FIT laps, intervals auto-detected from power for
+    SMART/indoor rides, or an attached workout. Time, average power,
+    average HR and cadence.</p>
+  ${templates.length ? '' : '<p class="sub muted">No workouts yet — create one on the Workouts page.</p>'}
+  ${maxIntervals ? `<div class="interval-controls">
+    <div class="interval-filters"><span class="filter-label">Show</span>${intervalTypeFilters}</div>
+  </div>
+  <div class="table-wrap"><table class="interval-table selectable">
+    <thead><tr><th>#</th>${intervalHeaders}</tr>
+      <tr><th></th>${intervalSubHeaders}</tr></thead>
+    <tbody>${intervalRows}${summaryRow}</tbody></table></div>`
+    : '<p class="muted">No workout intervals.</p>'}
+</section>
+<footer>Generated by FitStack · map tiles © Esri</footer>
+</div>
+${mapScript}
+<script>
+(() => {
+  const pad2 = (value) => String(Math.floor(Math.abs(value))).padStart(2, '0');
+  const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
+  const fmtDuration = (seconds) => {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+    const total = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours > 0
+      ? hours + ':' + pad2(minutes) + ':' + pad2(secs)
+      : minutes + ':' + pad2(secs);
+  };
+  const setBikeSummary = (bike, metric, text) => {
+    const cell = document.querySelector(
+      '.summary-row [data-sum-bike="' + bike + '"][data-sum-metric="' + metric + '"]',
+    );
+    if (cell) cell.textContent = text;
+  };
+  const updateBikeSummary = (hidden) => {
+    const bikeIndexes = [...new Set(
+      [...document.querySelectorAll('.summary-row [data-sum-bike]')]
+        .map((cell) => cell.dataset.sumBike),
+    )];
+    for (const bike of bikeIndexes) {
+      let timer = 0;
+      let powerSum = 0;
+      let powerTime = 0;
+      let hrSum = 0;
+      let hrTime = 0;
+      let cadenceSum = 0;
+      let cadenceTime = 0;
+      let visible = 0;
+      for (const cell of document.querySelectorAll(
+        '.interval-table tbody tr:not(.summary-row) [data-bike="' + bike + '"][data-lap-type]',
+      )) {
+        if (hidden.has(cell.dataset.lapType)) continue;
+        visible += 1;
+        const lapTimer = num(cell.dataset.duration);
+        const power = num(cell.dataset.power);
+        const hr = num(cell.dataset.hr);
+        const cadence = num(cell.dataset.cadence);
+        if (Number.isFinite(lapTimer)) timer += lapTimer;
+        if (Number.isFinite(power) && Number.isFinite(lapTimer) && lapTimer > 0) {
+          powerSum += power * lapTimer;
+          powerTime += lapTimer;
+        }
+        if (Number.isFinite(hr) && Number.isFinite(lapTimer) && lapTimer > 0) {
+          hrSum += hr * lapTimer;
+          hrTime += lapTimer;
+        }
+        if (Number.isFinite(cadence) && Number.isFinite(lapTimer) && lapTimer > 0) {
+          cadenceSum += cadence * lapTimer;
+          cadenceTime += lapTimer;
+        }
+      }
+      if (!visible) {
+        for (const metric of ['time', 'power', 'hr', 'cadence']) {
+          setBikeSummary(bike, metric, '—');
+        }
+        continue;
+      }
+      setBikeSummary(bike, 'time', fmtDuration(timer));
+      setBikeSummary(bike, 'power', powerTime > 0
+        ? Math.round(powerSum / powerTime) + ' W' : '—');
+      setBikeSummary(bike, 'hr', hrTime > 0
+        ? Math.round(hrSum / hrTime) + ' bpm' : '—');
+      setBikeSummary(bike, 'cadence', cadenceTime > 0
+        ? Math.round(cadenceSum / cadenceTime) + ' rpm' : '—');
+    }
+  };
+
+  const typeFilters = [...document.querySelectorAll('[data-interval-filter]')];
+  const applyTypes = () => {
+    const hidden = new Set(typeFilters
+      .filter((input) => !input.checked)
+      .map((input) => input.dataset.intervalFilter));
+    for (const row of document.querySelectorAll('.interval-table tbody tr')) {
+      const types = (row.dataset.lapTypes || '').split(',').filter(Boolean);
+      row.hidden = types.length > 0 && types.every((type) => hidden.has(type));
+      for (const cell of row.querySelectorAll('[data-lap-type]')) {
+        cell.classList.toggle('is-type-off', hidden.has(cell.dataset.lapType));
+      }
+    }
+    updateBikeSummary(hidden);
+  };
+  typeFilters.forEach((input) => input.addEventListener('change', applyTypes));
+  applyTypes();
+
+  document.querySelectorAll('.template-select').forEach((select) => {
+    select.addEventListener('change', () => {
+      const opener = window.opener;
+      if (opener && typeof opener.applyWorkoutTemplate === 'function') {
+        opener.applyWorkoutTemplate(select.dataset.activityKey, select.value);
+      } else {
+        select.value = select.dataset.current;
+      }
+    });
+  });
+  document.querySelectorAll('table.selectable tbody tr').forEach((row) => {
+    row.addEventListener('click', (event) => {
+      if (row.classList.contains('summary-row')) return;
+      if (event.target.closest('a, button, input, select')) return;
+      row.classList.toggle('is-selected');
+    });
+  });
+})();
+</script>
+<script>${focusPlotScript()}</script>
+</body></html>`;
+}

@@ -1,0 +1,862 @@
+import { escapeHtml } from './format.js';
+import { applyDefaultAxisBounds } from './plot-axis.js';
+
+const WIDTH = 1200;
+const HEIGHT = 180;
+const PAD = { left: 56, right: 14, top: 12, bottom: 28 };
+const PLOT_WIDTH = WIDTH - PAD.left - PAD.right;
+const PLOT_HEIGHT = HEIGHT - PAD.top - PAD.bottom;
+const MAX_POINTS = 360;
+let plotClipCounter = 0;
+
+export function clockLabel(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+export function paceLabel(secondsPerUnit) {
+  if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
+  const total = Math.round(secondsPerUnit);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export function numberLabel(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
+export function decimalLabel(value) {
+  return Number.isFinite(value) ? value.toFixed(1) : '—';
+}
+
+export function intervalsWithTimes(intervals) {
+  let cursor = 0;
+  let distanceCursor = 0;
+  const result = [];
+  for (const interval of Array.isArray(intervals) ? intervals : []) {
+    if (!interval) continue;
+    const explicitStart = Number(interval.start);
+    const explicitEnd = Number(interval.end);
+    const timer = Number(interval.timer);
+    const start = Number.isFinite(explicitStart) ? explicitStart : cursor;
+    let end = Number.isFinite(explicitEnd) ? explicitEnd : start;
+    if (!Number.isFinite(explicitEnd) && Number.isFinite(timer) && timer > 0) {
+      end = start + timer;
+    }
+    if (end > start) {
+      const distanceKnown = Number.isFinite(interval.distance);
+      const distance = distanceKnown ? Math.max(0, interval.distance) : 0;
+      result.push({
+        type: interval.type,
+        start,
+        end,
+        distance,
+        distanceKnown,
+        startDistance: distanceCursor,
+        endDistance: distanceCursor + distance,
+      });
+      cursor = end;
+      distanceCursor += distance;
+    }
+  }
+  return result;
+}
+
+function distanceFromProfile(profile, time) {
+  if (!profile.length) return null;
+  if (time <= profile[0].start) return profile[0].d0;
+  for (const segment of profile) {
+    if (time <= segment.end) {
+      if (time <= segment.start) return segment.d0;
+      const span = segment.end - segment.start;
+      return span > 0
+        ? segment.d0 + ((time - segment.start) / span) * (segment.d1 - segment.d0)
+        : segment.d1;
+    }
+  }
+  return profile[profile.length - 1].d1;
+}
+
+function polylineGapLimit(points) {
+  if (!points || points.length < 2) return 30;
+  const gaps = [];
+  for (let index = 1; index < points.length; index += 1) {
+    const dt = points[index].t - points[index - 1].t;
+    if (dt > 0) gaps.push(dt);
+  }
+  if (!gaps.length) return 30;
+  gaps.sort((a, b) => a - b);
+  return Math.max(30, gaps[Math.floor(gaps.length / 2)] * 4);
+}
+
+export function buildFocusPlots({
+  series = [],
+  metrics = [],
+  typeColors = {},
+  colors,
+  title = 'Plots',
+} = {}) {
+  const validSeries = (Array.isArray(series) ? series : [])
+    .map((item) => {
+      const samples = (Array.isArray(item?.samples) ? item.samples : [])
+        .filter((sample) => sample && Number.isFinite(sample.elapsed));
+      const intervals = Array.isArray(item?.intervals) ? item.intervals : [];
+      let cumulative = 0;
+      const profile = [];
+      for (const interval of intervals) {
+        const start = Number(interval.start);
+        const end = Number(interval.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+        const distance = Number.isFinite(interval.distance)
+          ? Math.max(0, interval.distance)
+          : 0;
+        profile.push({
+          start,
+          end,
+          d0: cumulative,
+          d1: cumulative + distance,
+        });
+        cumulative += distance;
+      }
+      return {
+        name: String(item?.name || ''),
+        color: item?.color || '#4DABF7',
+        dash: Array.isArray(item?.dash) ? item.dash : [],
+        samples,
+        intervals,
+        profile,
+        profileTotal: cumulative,
+        hasSampleDistance: samples.some(
+          (sample) => Number.isFinite(sample.dist) && sample.dist > 0,
+        ),
+      };
+    })
+    .filter((item) => item.samples.length);
+
+  if (!validSeries.length) return '';
+
+  const availableMetrics = (Array.isArray(metrics) ? metrics : []).filter((metric) => (
+    metric
+    && typeof metric.value === 'function'
+    && validSeries.some((item) => item.samples.some(
+      (sample) => Number.isFinite(metric.value(sample)),
+    ))
+  ));
+  if (!availableMetrics.length) return '';
+
+  let maxTime = 1;
+  for (const item of validSeries) {
+    for (const sample of item.samples) maxTime = Math.max(maxTime, sample.elapsed);
+    for (const interval of item.intervals) {
+      const end = Number(interval.end);
+      if (Number.isFinite(end)) maxTime = Math.max(maxTime, end);
+    }
+  }
+
+  let maxDistance = 0;
+  for (const item of validSeries) {
+    if (item.hasSampleDistance) {
+      for (const sample of item.samples) {
+        if (Number.isFinite(sample.dist)) maxDistance = Math.max(maxDistance, sample.dist);
+      }
+    }
+    maxDistance = Math.max(maxDistance, item.profileTotal);
+  }
+  const hasDistance = maxDistance > 0;
+
+  const figures = availableMetrics.map((metric) => {
+    const pointsBySeries = validSeries.map((item) => {
+      const raw = [];
+      for (const sample of item.samples) {
+        const value = metric.value(sample);
+        if (Number.isFinite(value)) {
+          let distance = null;
+          if (item.hasSampleDistance && Number.isFinite(sample.dist)) {
+            distance = sample.dist;
+          } else if (item.profile.length) {
+            distance = distanceFromProfile(item.profile, sample.elapsed);
+          }
+          raw.push({
+            t: sample.elapsed,
+            v: value,
+            d: distance,
+          });
+        }
+      }
+      let points = raw;
+      if (points.length > MAX_POINTS) {
+        const stride = Math.ceil(points.length / MAX_POINTS);
+        points = points.filter((_, index) => index % stride === 0 || index === points.length - 1);
+      }
+      return { item, raw, points };
+    });
+
+    let min = Infinity;
+    let max = -Infinity;
+    const minFilter = Number.isFinite(metric.defaultMin) ? metric.defaultMin : -Infinity;
+    const maxFilter = Number.isFinite(metric.defaultMax) ? metric.defaultMax : Infinity;
+    for (const entry of pointsBySeries) {
+      for (const point of entry.raw) {
+        if (point.v < minFilter || point.v > maxFilter) continue;
+        if (point.v < min) min = point.v;
+        if (point.v > max) max = point.v;
+      }
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return '';
+
+    const dataMin = min;
+    const dataMax = max;
+    if (min === max) {
+      const bump = Math.abs(min) * 0.05 || 1;
+      min -= bump;
+      max += bump;
+    }
+    const pad = (max - min) * 0.06 || 1;
+    if (metric.minZero) min = 0;
+    else min -= pad;
+    max += pad;
+    const bounds = applyDefaultAxisBounds(metric, dataMin, dataMax, min, max);
+    min = bounds.min;
+    max = bounds.max;
+    const range = max - min || 1;
+
+    const xFor = (seconds) => (
+      PAD.left
+      + (Math.max(0, Math.min(maxTime, seconds)) / maxTime) * PLOT_WIDTH
+    );
+    const yFor = (value) => (
+      PAD.top
+      + (metric.invert
+        ? (value - min) / range
+        : (max - value) / range) * PLOT_HEIGHT
+    );
+
+    const overlays = [];
+    for (const item of validSeries) {
+      for (const interval of item.intervals) {
+        const start = Number(interval.start);
+        const end = Number(interval.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+        const x1 = xFor(start);
+        const x2 = xFor(end);
+        if (x2 <= x1) continue;
+        const type = String(interval.type || '');
+        const fill = typeColors[type] || '#94a3b8';
+        overlays.push(`<rect class="plot-overlay" data-plot-type="${escapeHtml(type)}"`
+          + ` x="${x1.toFixed(1)}" y="${PAD.top}" width="${(x2 - x1).toFixed(1)}"`
+          + ` height="${PLOT_HEIGHT}" fill="${fill}" opacity="0.15"></rect>`);
+      }
+    }
+
+    const lines = [];
+    for (const entry of pointsBySeries) {
+      const segments = [];
+      let current = [];
+      let lastTime = null;
+      const gapLimit = polylineGapLimit(entry.points);
+      for (const point of entry.points) {
+        if (lastTime !== null && point.t - lastTime > gapLimit) {
+          if (current.length > 1) segments.push(current);
+          current = [];
+        }
+        current.push(point);
+        lastTime = point.t;
+      }
+      if (current.length > 1) segments.push(current);
+      for (const segment of segments) {
+        const coords = segment.map((point) => (
+          `${xFor(point.t).toFixed(1)},${yFor(point.v).toFixed(1)}`
+        )).join(' ');
+        const dashAttr = entry.item.dash.length
+          ? ` stroke-dasharray="${entry.item.dash.join(' ')}"`
+          : '';
+        lines.push(`<polyline points="${coords}" fill="none" stroke="${entry.item.color}"`
+          + ' stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"'
+          + `${dashAttr} vector-effect="non-scaling-stroke"></polyline>`);
+      }
+    }
+
+    const grid = [];
+    for (let index = 0; index <= 3; index += 1) {
+      const fraction = index / 3;
+      const y = PAD.top + fraction * PLOT_HEIGHT;
+      const value = metric.invert ? min + fraction * range : max - fraction * range;
+      grid.push(`<line x1="${PAD.left}" y1="${y.toFixed(1)}"`
+        + ` x2="${WIDTH - PAD.right}" y2="${y.toFixed(1)}"></line>`);
+      grid.push(`<text class="plot-axis" x="${PAD.left - 8}" y="${(y + 3).toFixed(1)}"`
+        + ` text-anchor="end">${escapeHtml(metric.format(value))}</text>`);
+    }
+
+    const xAxis = [0, 0.5, 1].map((fraction) => {
+      const x = PAD.left + fraction * PLOT_WIDTH;
+      const anchor = fraction === 0 ? 'start' : (fraction === 1 ? 'end' : 'middle');
+      return `<text class="plot-axis" x="${x.toFixed(1)}"`
+        + ` y="${PAD.top + PLOT_HEIGHT + 16}"`
+        + ` text-anchor="${anchor}">${escapeHtml(clockLabel(maxTime * fraction))}</text>`;
+    }).join('');
+
+    const plotFormat = metric.plotFormat || 'integer';
+    const inputType = plotFormat === 'pace' ? 'text' : 'number';
+    const minPlaceholder = plotFormat === 'pace' ? 'm:ss' : 'min';
+    const maxPlaceholder = plotFormat === 'pace' ? 'm:ss' : 'max';
+    const payload = {
+      key: metric.key,
+      maxTime,
+      maxDistance,
+      invert: Boolean(metric.invert),
+      format: plotFormat,
+      unit: metric.unit || '',
+      defaultMin: min,
+      defaultMax: max,
+      plot: {
+        width: WIDTH,
+        left: PAD.left,
+        right: PAD.right,
+        top: PAD.top,
+        height: PLOT_HEIGHT,
+      },
+      series: pointsBySeries.map((entry) => ({
+        name: entry.item.name,
+        color: entry.item.color,
+        dash: entry.item.dash,
+        intervals: entry.item.intervals.map((interval) => ({
+          type: String(interval.type || ''),
+          start: Number(interval.start),
+          end: Number(interval.end),
+          distance: Number(interval.distance) || 0,
+          distanceKnown: Boolean(interval.distanceKnown),
+          startDistance: Number(interval.startDistance),
+          endDistance: Number(interval.endDistance),
+          color: typeColors[String(interval.type || '')] || '#94a3b8',
+        })).filter((interval) => (
+          Number.isFinite(interval.start)
+          && Number.isFinite(interval.end)
+          && interval.end > interval.start
+        )),
+        points: entry.points.map((point) => [
+          Number(point.t.toFixed(2)),
+          Number(point.v.toFixed(4)),
+          Number.isFinite(point.d) ? Number(point.d.toFixed(1)) : null,
+        ]),
+      })),
+    };
+    const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+    const clipId = `plot-clip-${plotClipCounter++}`;
+
+    return `<figure class="plot-figure" data-plot-panel="${escapeHtml(metric.key)}">`
+      + `<figcaption><span>${escapeHtml(metric.label)}</span>`
+      + '<span class="plot-range">'
+      + `<input class="plot-min" type="${inputType}" step="any" inputmode="decimal"`
+      + ` placeholder="${minPlaceholder}" aria-label="${escapeHtml(metric.label)} minimum"`
+      + ' title="Blank for automatic scale">'
+      + `<input class="plot-max" type="${inputType}" step="any" inputmode="decimal"`
+      + ` placeholder="${maxPlaceholder}" aria-label="${escapeHtml(metric.label)} maximum"`
+      + ' title="Blank for automatic scale">'
+      + `<span class="plot-unit">${escapeHtml(metric.unit || '')}</span>`
+      + '</span></figcaption>'
+      + `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img"`
+      + ` aria-label="${escapeHtml(metric.label)}">`
+      + `<defs><clipPath id="${clipId}"><rect x="${PAD.left}" y="${PAD.top}"`
+      + ` width="${PLOT_WIDTH}" height="${PLOT_HEIGHT}"></rect></clipPath></defs>`
+      + `<g class="plot-grid">${grid.join('')}</g>`
+      + `<g class="plot-overlays" clip-path="url(#${clipId})">${overlays.join('')}</g>`
+      + `<g class="plot-lines" clip-path="url(#${clipId})">${lines.join('')}</g>`
+      + `<g class="plot-xaxis">${xAxis}</g>`
+      + `<line class="plot-cursor" x1="${PAD.left}" y1="${PAD.top}"`
+      + ` x2="${PAD.left}" y2="${PAD.top + PLOT_HEIGHT}" style="display:none"></line>`
+      + `<rect class="plot-hit" x="${PAD.left}" y="${PAD.top}"`
+      + ` width="${PLOT_WIDTH}" height="${PLOT_HEIGHT}" fill="transparent"`
+      + ' pointer-events="all"></rect>'
+      + '</svg>'
+      + '<div class="plot-tooltip" hidden></div>'
+      + `<script type="application/json" class="plot-data">${payloadJson}</script>`
+      + '</figure>';
+  }).filter(Boolean);
+
+  if (!figures.length) return '';
+
+  const controls = availableMetrics.map((metric) => (
+    `<label class="column-filter"><input type="checkbox" data-plot-metric="${escapeHtml(metric.key)}" checked> `
+    + `${escapeHtml(metric.short || metric.label)}</label>`
+  )).join('');
+  const legend = validSeries.map((item) => {
+    const dash = item.dash.length
+      ? ` stroke-dasharray="${item.dash.join(' ')}"`
+      : '';
+    return `<span><svg class="plot-swatch-line" viewBox="0 0 24 6" aria-hidden="true">`
+      + `<line x1="1" y1="3" x2="23" y2="3" stroke="${item.color}"`
+      + ` stroke-width="2"${dash}></line></svg>${escapeHtml(item.name)}</span>`;
+  }).join('');
+  const axisSwitch = '<span class="plot-axis-switch" role="group" aria-label="Plot x-axis">'
+    + '<span class="filter-label">X-axis</span>'
+    + '<button type="button" class="plot-axis-btn is-active" data-plot-axis="time" aria-pressed="true">Elapsed time</button>'
+    + '<button type="button" class="plot-axis-btn" data-plot-axis="distance" aria-pressed="false"'
+    + `${hasDistance ? '' : ' disabled title="No distance samples"'}`
+    + '>Distance</button></span>';
+  const overlayToggle = '<label class="column-filter"><input type="checkbox"'
+    + ' data-plot-overlays checked> Overlays</label>';
+
+  return `<section class="panel plot-panel">`
+    + '<div class="plot-head"><div>'
+    + `<h2>${escapeHtml(title)}</h2>`
+    + '<p class="sub">Interval bands follow the table type filters. Hover a plot for values; leave a Y box blank for automatic scaling.</p>'
+    + '</div><div class="plot-controls">' + axisSwitch
+    + '<span class="filter-label">Plots</span>'
+    + `${controls}${overlayToggle}</div></div>`
+    + `<div class="plot-legend">${legend}</div>`
+    + `<div class="plot-stack">${figures.join('')}</div>`
+    + '</section>';
+}
+
+export function focusPlotCss(colors) {
+  return `
+.plot-head { display:flex; align-items:flex-start; justify-content:space-between;
+  gap:8px 16px; flex-wrap:wrap; }
+.plot-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+  color:${colors.muted}; font-size:10px; }
+.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.column-filter input { margin:0; accent-color:${colors.text}; }
+.plot-axis-switch { display:inline-flex; align-items:center; gap:3px; }
+.plot-axis-btn { border:1px solid ${colors.border}; background:transparent;
+  color:${colors.muted}; border-radius:999px; padding:1px 7px; font:inherit;
+  font-size:10px; cursor:pointer; }
+.plot-axis-btn.is-active { color:${colors.text}; background:${colors.panel2};
+  border-color:${colors.muted}; }
+.plot-axis-btn:disabled { opacity:.4; cursor:default; }
+.plot-legend { display:flex; gap:14px; flex-wrap:wrap; margin:6px 0 4px;
+  color:${colors.muted}; font-size:10px; }
+.plot-swatch { display:inline-block; width:12px; height:3px; border-radius:2px;
+  margin-right:5px; vertical-align:2px; }
+.plot-swatch-line { width:24px; height:6px; margin-right:5px; vertical-align:middle; }
+.plot-figure { position:relative; margin:0 0 10px; }
+.plot-figure:last-child { margin-bottom:0; }
+.plot-figure figcaption { display:flex; align-items:center; justify-content:space-between;
+  gap:10px; flex-wrap:wrap; color:${colors.muted}; font-size:10px;
+  text-transform:uppercase; letter-spacing:.05em; }
+.plot-range { display:inline-flex; align-items:center; gap:4px;
+  text-transform:none; letter-spacing:0; }
+.plot-range input { width:62px; padding:2px 4px; border:1px solid ${colors.border};
+  border-radius:5px; background:${colors.panel2}; color:${colors.text};
+  font-size:10px; font-variant-numeric:tabular-nums; }
+.plot-range input:focus { outline:1px solid ${colors.text}; outline-offset:0; }
+.plot-figure.is-range-error .plot-range input { border-color:#fb7185; }
+.plot-unit { color:${colors.muted}; font-size:10px; white-space:nowrap; }
+.plot-figure svg { display:block; width:100%; height:auto; }
+.plot-figure.is-hidden { display:none; }
+.plot-overlay.is-hidden { display:none; }
+.plot-panel.is-overlays-off .plot-overlay { display:none; }
+.plot-grid line { stroke:${colors.border}; stroke-width:1; }
+.plot-axis { fill:${colors.muted}; font-size:10px; font-variant-numeric:tabular-nums; }
+.plot-cursor { stroke:${colors.muted}; stroke-width:1; stroke-dasharray:3 3;
+  pointer-events:none; }
+.plot-hit { cursor:crosshair; }
+.plot-tooltip { position:absolute; z-index:5; min-width:150px; max-width:280px;
+  padding:8px 10px; background:${colors.panel2}; border:1px solid ${colors.border};
+  border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.25);
+  color:${colors.text}; font-size:10px; pointer-events:none; }
+.plot-tooltip[hidden] { display:none; }
+.plot-tip-time { color:${colors.muted}; font-weight:650; margin-bottom:4px;
+  font-variant-numeric:tabular-nums; }
+.plot-tip-row { display:flex; align-items:center; gap:6px; padding:1px 0; }
+.plot-tip-row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.plot-tip-row b { margin-left:auto; font-variant-numeric:tabular-nums;
+  white-space:nowrap; }
+`;
+}
+
+export function focusPlotScript() {
+  return `
+(() => {
+  const metricInputs = [...document.querySelectorAll('[data-plot-metric]')];
+  const applyMetrics = () => {
+    const shown = new Set(metricInputs.filter((input) => input.checked)
+      .map((input) => input.dataset.plotMetric));
+    for (const panel of document.querySelectorAll('[data-plot-panel]')) {
+      panel.classList.toggle('is-hidden', !shown.has(panel.dataset.plotPanel));
+    }
+  };
+  metricInputs.forEach((input) => input.addEventListener('change', applyMetrics));
+  applyMetrics();
+
+  const typeInputs = [...document.querySelectorAll('[data-interval-filter]')];
+  const applyTypes = () => {
+    const hidden = new Set(typeInputs.filter((input) => !input.checked)
+      .map((input) => input.dataset.intervalFilter));
+    for (const overlay of document.querySelectorAll('[data-plot-type]')) {
+      overlay.classList.toggle('is-hidden', hidden.has(overlay.dataset.plotType));
+    }
+  };
+  typeInputs.forEach((input) => input.addEventListener('change', applyTypes));
+  applyTypes();
+
+  const overlayToggle = document.querySelector('[data-plot-overlays]');
+  if (overlayToggle) {
+    const applyOverlays = () => {
+      const panel = document.querySelector('.plot-panel');
+      if (panel) panel.classList.toggle('is-overlays-off', !overlayToggle.checked);
+    };
+    overlayToggle.addEventListener('change', applyOverlays);
+    applyOverlays();
+  }
+
+  let axisMode = 'time';
+  const NS = 'http://www.w3.org/2000/svg';
+  const makeSvg = (name, attrs) => {
+    const element = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      element.setAttribute(key, value);
+    }
+    return element;
+  };
+  const clock = (seconds) => {
+    const total = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours
+      ? hours + ':' + String(minutes).padStart(2, '0') + ':' + String(secs).padStart(2, '0')
+      : minutes + ':' + String(secs).padStart(2, '0');
+  };
+  const formatDistance = (meters, max) => {
+    if (!Number.isFinite(meters)) return '\\u2014';
+    if (max < 2000) return Math.round(meters) + ' m';
+    return (meters / 1000).toFixed(max < 20000 ? 1 : 0) + ' km';
+  };
+  const formatValue = (value, format) => {
+    if (!Number.isFinite(value)) return '\\u2014';
+    if (format === 'pace') {
+      const total = Math.round(value);
+      return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+    }
+    if (format === 'decimal') return value.toFixed(1);
+    return String(Math.round(value));
+  };
+  const parseAxis = (text, format) => {
+    const value = String(text || '').trim();
+    if (!value) return null;
+    if (format === 'pace') {
+      const parts = value.split(':');
+      if (parts.length === 2) {
+        const minutes = Number(parts[0]);
+        const seconds = Number(parts[1]);
+        if (Number.isFinite(minutes) && Number.isFinite(seconds)) {
+          return minutes * 60 + seconds;
+        }
+        return null;
+      }
+    }
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+  const nearest = (points, value, axis) => {
+    if (!points.length) return null;
+    let low = 0;
+    let high = points.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (points[middle][axis] < value) low = middle + 1;
+      else high = middle;
+    }
+    const after = points[low];
+    const before = points[Math.max(0, low - 1)];
+    return Math.abs(before[axis] - value) <= Math.abs(after[axis] - value) ? before : after;
+  };
+  const plotGapLimit = (points) => {
+    if (points.length < 2) return 30;
+    const gaps = [];
+    for (let index = 1; index < points.length; index += 1) {
+      const dt = points[index][0] - points[index - 1][0];
+      if (dt > 0) gaps.push(dt);
+    }
+    if (!gaps.length) return 30;
+    gaps.sort((a, b) => a - b);
+    return Math.max(30, gaps[Math.floor(gaps.length / 2)] * 4);
+  };
+  const distanceAt = (series, time) => {
+    const points = series.points.filter((point) => Number.isFinite(point[2]));
+    if (!points.length) return null;
+    if (time <= points[0][0]) return points[0][2];
+    if (time >= points[points.length - 1][0]) return points[points.length - 1][2];
+    let low = 0;
+    let high = points.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (points[middle][0] < time) low = middle + 1;
+      else high = middle;
+    }
+    const after = points[low];
+    const before = points[low - 1];
+    const span = after[0] - before[0];
+    return span > 0
+      ? before[2] + ((time - before[0]) / span) * (after[2] - before[2])
+      : before[2];
+  };
+  const hasSeriesDistance = (series) => series.points.some(
+    (point) => Number.isFinite(point[2]) && point[2] > 0,
+  );
+
+  const plotStates = [];
+  for (const figure of document.querySelectorAll('.plot-figure')) {
+    const dataEl = figure.querySelector('.plot-data');
+    if (!dataEl) continue;
+    let data;
+    try {
+      data = JSON.parse(dataEl.textContent);
+    } catch {
+      continue;
+    }
+    const svg = figure.querySelector('svg');
+    const grid = figure.querySelector('.plot-grid');
+    const overlaysGroup = figure.querySelector('.plot-overlays');
+    const lines = figure.querySelector('.plot-lines');
+    const xAxisGroup = figure.querySelector('.plot-xaxis');
+    const minInput = figure.querySelector('.plot-min');
+    const maxInput = figure.querySelector('.plot-max');
+    const hit = figure.querySelector('.plot-hit');
+    const cursor = figure.querySelector('.plot-cursor');
+    const tooltip = figure.querySelector('.plot-tooltip');
+    if (!svg || !grid || !overlaysGroup || !lines || !xAxisGroup
+      || !minInput || !maxInput || !hit || !cursor || !tooltip) {
+      continue;
+    }
+
+    const render = () => {
+      const customMin = parseAxis(minInput.value, data.format);
+      const customMax = parseAxis(maxInput.value, data.format);
+      let min = customMin === null ? data.defaultMin : customMin;
+      let max = customMax === null ? data.defaultMax : customMax;
+      let invalid = false;
+      if (!(max > min)) {
+        invalid = true;
+        min = data.defaultMin;
+        max = data.defaultMax;
+      }
+      figure.classList.toggle('is-range-error', invalid);
+      const range = max - min || 1;
+      const plot = data.plot;
+      const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const plotWidth = plot.width - plot.left - plot.right;
+      const xFor = (value) => (
+        plot.left + (Math.max(0, Math.min(xMax, value)) / xMax) * plotWidth
+      );
+      const yFor = (value) => {
+        const y = plot.top + (data.invert
+          ? (value - min) / range
+          : (max - value) / range) * plot.height;
+        return Math.max(plot.top, Math.min(plot.top + plot.height, y));
+      };
+
+      grid.replaceChildren();
+      for (let index = 0; index <= 3; index += 1) {
+        const fraction = index / 3;
+        const y = plot.top + fraction * plot.height;
+        const value = data.invert ? min + fraction * range : max - fraction * range;
+        grid.append(makeSvg('line', {
+          x1: plot.left,
+          y1: y.toFixed(1),
+          x2: plot.width - plot.right,
+          y2: y.toFixed(1),
+        }));
+        const label = makeSvg('text', {
+          x: plot.left - 8,
+          y: (y + 3).toFixed(1),
+          'text-anchor': 'end',
+          class: 'plot-axis',
+        });
+        label.textContent = formatValue(value, data.format);
+        grid.append(label);
+      }
+
+      xAxisGroup.replaceChildren();
+      [0, 0.5, 1].forEach((fraction) => {
+        const x = plot.left + fraction * plotWidth;
+        const anchor = fraction === 0 ? 'start' : (fraction === 1 ? 'end' : 'middle');
+        const label = makeSvg('text', {
+          x: x.toFixed(1),
+          y: plot.top + plot.height + 16,
+          'text-anchor': anchor,
+          class: 'plot-axis',
+        });
+        const value = xMax * fraction;
+        label.textContent = useDistance
+          ? formatDistance(value, data.maxDistance)
+          : clock(value);
+        xAxisGroup.append(label);
+      });
+
+      overlaysGroup.replaceChildren();
+      for (const series of data.series) {
+        for (const interval of series.intervals || []) {
+          let x1;
+          let x2;
+          if (useDistance) {
+            if (interval.distanceKnown
+              && Number.isFinite(interval.startDistance)
+              && Number.isFinite(interval.endDistance)) {
+              if (interval.endDistance <= interval.startDistance) continue;
+              x1 = xFor(interval.startDistance);
+              x2 = xFor(interval.endDistance);
+            } else {
+              const d1 = distanceAt(series, interval.start);
+              const d2 = distanceAt(series, interval.end);
+              if (!Number.isFinite(d1) || !Number.isFinite(d2) || d2 <= d1) continue;
+              x1 = xFor(d1);
+              x2 = xFor(d2);
+            }
+          } else {
+            x1 = xFor(interval.start);
+            x2 = xFor(interval.end);
+          }
+          if (x2 <= x1) continue;
+          overlaysGroup.append(makeSvg('rect', {
+            class: 'plot-overlay',
+            'data-plot-type': interval.type,
+            x: x1.toFixed(1),
+            y: plot.top,
+            width: (x2 - x1).toFixed(1),
+            height: plot.height,
+            fill: interval.color,
+            opacity: '0.15',
+          }));
+        }
+      }
+      applyTypes();
+
+      lines.replaceChildren();
+      for (const series of data.series) {
+        if (useDistance && !hasSeriesDistance(series)) continue;
+        const points = useDistance
+          ? series.points.filter((point) => Number.isFinite(point[2]))
+          : series.points;
+        const segments = [];
+        let current = [];
+        let lastTime = null;
+        const gapLimit = plotGapLimit(points);
+        for (const point of points) {
+          if (lastTime !== null && point[0] - lastTime > gapLimit) {
+            if (current.length > 1) segments.push(current);
+            current = [];
+          }
+          current.push(point);
+          lastTime = point[0];
+        }
+        if (current.length > 1) segments.push(current);
+        for (const segment of segments) {
+          const coords = segment.map((point) => {
+            const x = xFor(useDistance ? point[2] : point[0]);
+            return x.toFixed(1) + ',' + yFor(point[1]).toFixed(1);
+          }).join(' ');
+          const attrs = {
+            points: coords,
+            fill: 'none',
+            stroke: series.color,
+            'stroke-width': '1.6',
+            'stroke-linejoin': 'round',
+            'stroke-linecap': 'round',
+            'vector-effect': 'non-scaling-stroke',
+          };
+          if (series.dash && series.dash.length) {
+            attrs['stroke-dasharray'] = series.dash.join(' ');
+          }
+          lines.append(makeSvg('polyline', attrs));
+        }
+      }
+    };
+
+    minInput.addEventListener('input', render);
+    maxInput.addEventListener('input', render);
+    render();
+    plotStates.push({ figure, render });
+
+    hit.addEventListener('pointermove', (event) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (event.clientX - rect.left) / rect.width * data.plot.width;
+      const plotWidth = data.plot.width - data.plot.left - data.plot.right;
+      const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const value = Math.max(0, Math.min(
+        xMax,
+        (x - data.plot.left) / plotWidth * xMax,
+      ));
+      const px = data.plot.left + (value / xMax) * plotWidth;
+      cursor.style.display = '';
+      cursor.setAttribute('x1', px.toFixed(1));
+      cursor.setAttribute('x2', px.toFixed(1));
+
+      tooltip.replaceChildren();
+      const head = document.createElement('div');
+      head.className = 'plot-tip-time';
+      head.textContent = useDistance
+        ? formatDistance(value, data.maxDistance)
+        : clock(value);
+      tooltip.append(head);
+      for (const series of data.series) {
+        if (useDistance && !hasSeriesDistance(series)) continue;
+        const points = useDistance
+          ? series.points.filter((point) => Number.isFinite(point[2]))
+          : series.points;
+        const point = nearest(points, value, useDistance ? 2 : 0);
+        if (!point) continue;
+        const row = document.createElement('div');
+        row.className = 'plot-tip-row';
+        const swatch = document.createElement('i');
+        swatch.className = 'plot-swatch';
+        swatch.style.background = series.color;
+        const name = document.createElement('span');
+        name.textContent = series.name;
+        const valueCell = document.createElement('b');
+        valueCell.textContent = formatValue(point[1], data.format)
+          + (data.unit ? ' ' + data.unit : '');
+        row.append(swatch, name, valueCell);
+        tooltip.append(row);
+      }
+      tooltip.hidden = false;
+      const figureRect = figure.getBoundingClientRect();
+      let left = event.clientX - figureRect.left + 14;
+      let top = event.clientY - figureRect.top + 14;
+      const width = tooltip.offsetWidth || 180;
+      const height = tooltip.offsetHeight || 80;
+      if (left + width > figureRect.width) {
+        left = Math.max(4, event.clientX - figureRect.left - width - 14);
+      }
+      if (top + height > figureRect.height) {
+        top = Math.max(4, event.clientY - figureRect.top - height - 14);
+      }
+      tooltip.style.left = left + 'px';
+      tooltip.style.top = top + 'px';
+    });
+
+    hit.addEventListener('pointerleave', () => {
+      cursor.style.display = 'none';
+      tooltip.hidden = true;
+    });
+  }
+
+  const axisButtons = [...document.querySelectorAll('[data-plot-axis]')];
+  const setAxis = (mode) => {
+    if (mode === 'distance'
+      && axisButtons.some((button) => (
+        button.dataset.plotAxis === 'distance' && button.disabled
+      ))) {
+      return;
+    }
+    axisMode = mode;
+    for (const button of axisButtons) {
+      const active = button.dataset.plotAxis === mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    for (const state of plotStates) state.render();
+  };
+  axisButtons.forEach((button) => {
+    button.addEventListener('click', () => setAxis(button.dataset.plotAxis));
+  });
+})();
+`;
+}

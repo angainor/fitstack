@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en" data-fitstack-readme="styled">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FitStack</title>
+<style data-fitstack-readme>
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  max-width: 1080px;
+  margin: 2rem auto;
+  padding: 0 1.25rem 3rem;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.readme-figure {
+  margin: 0 0 2rem;
+}
+
+.readme-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+}
+
+.readme-figure figcaption {
+  margin-top: 0.5rem;
+  opacity: 0.8;
+  font-size: 0.94rem;
+}
+
+.figure-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.figure-switch span {
+  font-weight: 600;
+  margin-right: 0.15rem;
+}
+
+.figure-switch button {
+  font: inherit;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.55);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.figure-switch button[aria-pressed="true"] {
+  background: #2f81f7;
+  border-color: #2f81f7;
+  color: #fff;
+}
+</style>
+</head>
+<body>
+<h1 id="fitstack-sports-activity-comparison">FitStack — sports activity
+comparison</h1>
+<p>FitStack is a local-first browser app for comparing sports activities
+on one shared timeline. Load several rides, runs or swims and compare
+heart rate, power, pace/speed, cadence, elevation, temperature and
+intervals side by side.</p>
+<h2 id="goals">Goals</h2>
+<ul>
+<li>Put multiple activities on one time or distance axis.</li>
+<li>Make discipline-specific structure visible: cycling power and
+workout intervals, running pace/laps/routes, swimming
+sets/strokes/SWOLF.</li>
+<li>Stay local and simple: one HTML file works without a server; Python
+is only needed for the optional local server, workout files and
+sync.</li>
+<li>Data analysis flexibility: show only data you need, set axis extents
+as you want.</li>
+</ul>
+<h2 id="main-features">Main features</h2>
+<ul>
+<li>Import <code>.fit</code>, <code>.tcx</code>, <code>.gpx</code> and
+original activity <code>.zip</code> exports.</li>
+<li>Stacked, synchronized charts for heart rate, power, speed/pace,
+cadence, elevation and temperature.</li>
+<li>Elapsed-time or distance X-axis, smoothing, zoom/pan, hover readout
+and per-plot Y min/max boxes.</li>
+<li>Searchable, sortable activity table with discipline-aware columns,
+range filters, baseline deltas, visibility/remove controls and compare
+checkboxes.</li>
+<li>Focus windows for 2–4 runs, swims or bikes: laps/sets/workout
+intervals, type/column filters, summaries, route maps for runs, bikes
+and open-water swims, plus interval plots.</li>
+<li>Workout editor with time or distance intervals, mixed repeats, local
+JSON storage and attachment to bikes, runs and swims.</li>
+<li>Saved comparisons (server only): store the loaded activity set, eye
+visibility, compare checkboxes, baseline and chart options for later
+reload.</li>
+<li>Dark/light theme.</li>
+<li>Optional activity sync CLI.</li>
+</ul>
+<h2 id="screenshots">Screenshots</h2>
+<p>The screenshots are from the built-in demo comparison. On GitHub,
+each paired shot follows your light/dark theme automatically; the local
+<code>README.html</code> preview adds a manual Dark/Light switch.</p>
+<div class="figure-switch" role="group" aria-label="Screenshot theme">
+  <span>Theme</span>
+  <button type="button" data-figure-theme="dark" aria-pressed="true">Dark</button>
+  <button type="button" data-figure-theme="light" aria-pressed="false">Light</button>
+</div>
+<figure class="readme-figure">
+<img data-dark="doc/main_dark.png" data-light="doc/main_light.png" src="doc/main_light.png" alt="FitStack main window comparing two 8x1 km runs: saved comparison bar, baseline deltas, filters and synchronized heart-rate, pace and cadence charts.">
+<figcaption><strong>Main window.</strong> Saved comparisons, baseline deltas,
+name/distance/power filters, and stacked metric panels sharing one
+distance axis.</figcaption>
+</figure>
+<figure class="readme-figure">
+<img data-dark="doc/focus_dark.png" data-light="doc/focus_light.png" src="doc/focus_light.png" alt="Run comparison focus window with interval-colored pace plot and a side-by-side interval table.">
+<figcaption><strong>Run focus window.</strong> Interval bands are colored by
+type, and the side-by-side table exposes each lap’s pace, heart rate,
+cadence and stride.</figcaption>
+</figure>
+<figure class="readme-figure">
+<img src="doc/focus_overview.png" alt="Run comparison overview with per-run summary cards, route playback map and interval plots.">
+<figcaption><strong>Comparison overview.</strong> Per-run summary cards, route
+playback, and interval plots above the lap table.</figcaption>
+</figure>
+<figure class="readme-figure">
+<img src="doc/focus_filtered.png" alt="Run comparison filtered to work intervals only, with matching plot bands, table rows and summary.">
+<figcaption><strong>Interval filters.</strong> Unchecking warm-up, recovery and
+cool-down leaves only the work reps; the plots, table and summary row
+follow the visible types.</figcaption>
+</figure>
+<h2 id="how-to-run">How to run</h2>
+<h3 id="basic-app-no-server">Basic app — no server</h3>
+<p>Open <code>overlay.html</code> in a browser (double-click it).
+Activities load from local files, and the Workouts panel stores workouts
+in this browser. No Python or install is required.</p>
+<h3 id="full-local-app">Full local app</h3>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./run.sh</span></span></code></pre></div>
+<p>Open <a href="http://127.0.0.1:8000/"
+class="uri">http://127.0.0.1:8000/</a>. This serves the modular app and
+the local workout and comparison APIs; workouts and saved comparisons
+are written under <code>workouts/</code> and <code>comparisons/</code>.
+Requires Python 3.</p>
+<h2 id="import-activities">Import activities</h2>
+<ul>
+<li>Drag files onto the app, use <strong>Add files</strong>, or use
+<strong>Load folder</strong>.</li>
+<li>Supported formats: <code>.fit</code>, <code>.tcx</code>,
+<code>.gpx</code>, original activity <code>.zip</code>.</li>
+<li>From your activity service, export an activity as
+Original/TCX/GPX.</li>
+<li>If you use the sync CLI, files land in
+<code>data/activities/</code>; load that folder so the app can use the
+activity names from <code>index.json</code>.</li>
+<li>Activity files are parsed in the browser and not uploaded. Route
+maps request Esri tiles, so coordinates go to that service only when a
+map is opened.</li>
+</ul>
+<h2 id="import-workouts">Import workouts</h2>
+<ul>
+<li><strong>Served by <code>./run.sh</code>:</strong> the header
+<strong>Workouts</strong> page writes
+<code>workouts/&lt;slug&gt;.json</code>. Attach a workout from the
+dropdown in a bike, run or swim focus window.</li>
+<li><strong>Opened from <code>overlay.html</code>:</strong> the header
+<strong>Workouts</strong> button opens the in-app editor and stores
+workouts in browser storage. Use <strong>Export/Import</strong> to back
+them up or move them.</li>
+<li><strong>Import</strong> accepts the exported bundle, individual
+<code>workouts/*.json</code> files, several JSON files at once, or
+<code>attachments.json</code>.</li>
+<li>Opening the standalone <code>workouts.html</code> directly from disk
+still requires the local server; use the header
+<strong>Workouts</strong> button in <code>overlay.html</code>
+instead.</li>
+</ul>
+<p>Workout JSON shape:</p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;3 x 8 min&quot;</span><span class="fu">,</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;intervals&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span> <span class="dt">&quot;type&quot;</span><span class="fu">:</span> <span class="st">&quot;warmup&quot;</span><span class="fu">,</span> <span class="dt">&quot;duration&quot;</span><span class="fu">:</span> <span class="dv">600</span> <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;type&quot;</span><span class="fu">:</span> <span class="st">&quot;repeat&quot;</span><span class="fu">,</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;repeat&quot;</span><span class="fu">:</span> <span class="dv">3</span><span class="fu">,</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>      <span class="dt">&quot;intervals&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span> <span class="dt">&quot;type&quot;</span><span class="fu">:</span> <span class="st">&quot;work&quot;</span><span class="fu">,</span> <span class="dt">&quot;duration&quot;</span><span class="fu">:</span> <span class="dv">480</span> <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span> <span class="dt">&quot;type&quot;</span><span class="fu">:</span> <span class="st">&quot;recovery&quot;</span><span class="fu">,</span> <span class="dt">&quot;duration&quot;</span><span class="fu">:</span> <span class="dv">240</span> <span class="fu">}</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>      <span class="ot">]</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span> <span class="dt">&quot;type&quot;</span><span class="fu">:</span> <span class="st">&quot;cooldown&quot;</span><span class="fu">,</span> <span class="dt">&quot;duration&quot;</span><span class="fu">:</span> <span class="dv">300</span> <span class="fu">}</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>Intervals use <code>type</code> plus either <code>duration</code> in
+seconds or <code>distance</code> in metres; repeat groups may mix time
+and distance. The schema does not store power targets such as
+<code>% LTP</code>.</p>
+<h2 id="saved-comparisons-server-only">Saved comparisons (server
+only)</h2>
+<p>When served by <code>./run.sh</code>, the <strong>Saved
+comparison</strong> bar is visible before any activity is loaded. Saving
+stores the activity set, eye visibility, compare checkboxes, baseline,
+X-axis mode, smoothing and metric toggles under
+<code>comparisons/&lt;slug&gt;.json</code>, and caches the loaded
+activity files under <code>data/activity-cache/</code>. Loading restores
+the activities and that view state in one click, even when the originals
+came from another folder; the browser does not expose absolute file
+paths, so the server keeps a local copy. Comparisons created before file
+caching fall back to <code>data/activities/</code> by filename, then to
+the pending “load the folder” flow; re-saving one stores its files for
+next time. The bar is hidden when <code>overlay.html</code> is opened
+from disk or when the comparison API is unavailable.</p>
+<h2 id="cli">CLI</h2>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/setup_env.sh</span>                         <span class="co"># one-time local Python env</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/garmin_sync.py</span> login</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/garmin_sync.py</span> list <span class="at">--days</span> 30</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/garmin_sync.py</span> download <span class="at">--days</span> 30 <span class="at">--sport</span> cycling</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/garmin_sync.py</span> status <span class="at">--files</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/garmin_sync.py</span> rename <span class="at">--dry-run</span></span></code></pre></div>
+<p>Downloads go to <code>data/activities/</code> plus
+<code>index.json</code>. The Garmin API is unofficial and may change;
+exporting activities manually from Garmin Connect always works.</p>
+<h2 id="notes">Notes</h2>
+<ul>
+<li>Use a current desktop browser. Route maps need internet access.</li>
+<li>The basic app is local; the optional server and sync CLI store data
+on this machine.</li>
+<li>FIT developer fields are skipped, and activities align by elapsed
+time or distance from their own start.</li>
+<li>Full details, options and troubleshooting: <a
+href="doc/README-full.md">doc/README-full.md</a></li>
+</ul>
+
+<script data-fitstack-readme-script>
+(() => {
+  const STORAGE_KEY = 'fitstack-readme-theme';
+  const buttons = [...document.querySelectorAll('[data-figure-theme]')];
+  const shots = [...document.querySelectorAll('img[data-dark][data-light]')];
+  let stored = null;
+  try {
+    stored = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    stored = null;
+  }
+  const systemDark = window.matchMedia
+    && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const initial = stored === 'dark' || stored === 'light'
+    ? stored
+    : (systemDark ? 'dark' : 'light');
+
+  function apply(theme) {
+    for (const img of shots) {
+      const src = img.dataset[theme];
+      if (src && img.getAttribute('src') !== src) {
+        img.setAttribute('src', src);
+      }
+    }
+    for (const button of buttons) {
+      button.setAttribute(
+        'aria-pressed',
+        String(button.dataset.figureTheme === theme),
+      );
+    }
+  }
+
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      const theme = button.dataset.figureTheme;
+      try {
+        localStorage.setItem(STORAGE_KEY, theme);
+      } catch {
+        // The switch still works when storage is unavailable.
+      }
+      apply(theme);
+    });
+  }
+
+  apply(initial);
+})();
+</script>
+</body>
+</html>

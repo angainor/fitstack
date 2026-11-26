@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  max-width: 1080px;
+  margin: 2rem auto;
+  padding: 0 1.25rem 3rem;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.readme-figure {
+  margin: 0 0 2rem;
+}
+
+.readme-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+}
+
+.readme-figure figcaption {
+  margin-top: 0.5rem;
+  opacity: 0.8;
+  font-size: 0.94rem;
+}
+
+.figure-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.figure-switch span {
+  font-weight: 600;
+  margin-right: 0.15rem;
+}
+
+.figure-switch button {
+  font: inherit;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.55);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.figure-switch button[aria-pressed="true"] {
+  background: #2f81f7;
+  border-color: #2f81f7;
+  color: #fff;
+}

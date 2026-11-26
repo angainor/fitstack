@@ -1,0 +1,505 @@
+// Focused swim window for 3–4 selected swims.
+
+import {
+  activityDuration,
+  buildRunRoute,
+} from './run.js';
+import {
+  buildSwimGroups,
+  buildSwimIntervals,
+  buildSwimSummary,
+  SWIM_INTERVAL_LABELS,
+  SWIM_INTERVAL_ORDER,
+} from './swim.js';
+import {
+  escapeHtml,
+  fmtDate,
+  fmtDistance,
+  fmtDuration,
+  fmtHr,
+  fmtSwimPace,
+} from './format.js';
+import {
+  buildFocusPlots,
+  focusPlotCss,
+  focusPlotScript,
+  intervalsWithTimes,
+  numberLabel,
+  paceLabel,
+} from './focusplots.js';
+import { DEFAULT_HR_MIN, DEFAULT_PACE_MAX } from './plot-axis.js';
+import { buildSwimMap } from './swimmap.js';
+import { buildSwimWorkoutIntervals } from './workout-intervals.js';
+
+export const SWIM_TYPE_COLORS = {
+  warmup: '#38bdf8',
+  swim: '#22c55e',
+  drill: '#f59e0b',
+  recovery: '#a78bfa',
+  rest: '#94a3b8',
+  cooldown: '#fb7185',
+};
+
+export function buildSwimFocusHtml(activities, {
+  stroke = '0',
+  dark = false,
+  palette = [],
+  templates = [],
+  attachments = {},
+} = {}) {
+  const swims = activities.map((activity, index) => {
+    const entry = palette.length ? palette[index % palette.length] : null;
+    const summary = buildSwimSummary(activity);
+    const activityKey = activity.sourceName || activity.name || activity.id;
+    const wantedSlug = attachments[activityKey] || '';
+    const template = templates.find((candidate) => candidate.slug === wantedSlug) || null;
+    const workoutIntervals = template
+      ? buildSwimWorkoutIntervals(activity, template)
+      : [];
+    return {
+      activity,
+      activityKey,
+      templateSlug: template?.slug || '',
+      templateName: template?.name || '',
+      color: entry?.color || activity.color || '#4DABF7',
+      dash: [...(entry?.dash || activity.dash || [])],
+      groups: workoutIntervals.length ? [] : buildSwimGroups(activity, stroke),
+      intervals: workoutIntervals.length ? workoutIntervals : buildSwimIntervals(activity),
+      summary,
+      route: buildRunRoute(activity),
+      duration: activityDuration(activity) ?? summary.timer ?? 0,
+    };
+  });
+  const colors = dark ? {
+    bg: '#0b0f14', panel: '#131a23', panel2: '#0f151d', border: '#222c38',
+    text: '#e6edf3', muted: '#8b949e',
+  } : {
+    bg: '#f4f7fb', panel: '#ffffff', panel2: '#f1f5f9', border: '#e2e8f0',
+    text: '#0f172a', muted: '#64748b',
+  };
+  const distances = [...new Set(
+    swims.flatMap((swim) => swim.groups.map((group) => group.distance)),
+  )].sort((a, b) => a - b);
+  const strokeLabel = swims.flatMap((swim) => swim.groups)[0]?.strokeLabel
+    || 'Swim';
+  const allIntervals = swims.flatMap((swim) => swim.intervals);
+  const fmtMeters = (value) => (
+    Number.isFinite(value) ? `${Math.round(value)} m` : '—'
+  );
+  const dataNumber = (value) => (Number.isFinite(value) ? value : '');
+  const intervalCounts = new Map(SWIM_INTERVAL_ORDER.map((type) => [type, 0]));
+  for (const interval of allIntervals) {
+    intervalCounts.set(interval.type, (intervalCounts.get(interval.type) || 0) + 1);
+  }
+  const intervalFilters = SWIM_INTERVAL_ORDER.map((type) => {
+    const count = intervalCounts.get(type) || 0;
+    const disabled = count === 0 ? ' disabled' : '';
+    return `<label class="type-filter${count === 0 ? ' is-empty' : ''}">
+      <input type="checkbox" data-interval-filter="${type}"${count ? ' checked' : ''}${disabled}>
+      <span class="type-dot type-${type}"></span>
+      <span>${escapeHtml(SWIM_INTERVAL_LABELS[type])}</span>
+      <span class="type-count">${count}</span>
+    </label>`;
+  }).join('');
+  const intervalColumns = [
+    ['dist', 'Dist'],
+    ['time', 'Time'],
+    ['pace', 'Pace'],
+    ['strokes', 'Strokes'],
+    ['swolf', 'SWOLF'],
+    ['hr', 'HR'],
+    ['cadence', 'Cadence'],
+  ];
+  const columnFilters = intervalColumns.map(([key, label]) => (
+    `<label class="column-filter"><input type="checkbox" data-column-filter="${key}" checked> ${label}</label>`
+  )).join('');
+
+  const fastestMedian = new Map();
+  for (const distance of distances) {
+    const medians = swims.map((swim) => (
+      swim.groups.find((group) => group.distance === distance)?.median
+    )).filter(Number.isFinite);
+    fastestMedian.set(distance, medians.length ? Math.min(...medians) : null);
+  }
+  const setRows = distances.map((distance) => (
+    `<tr><th scope="row">${escapeHtml(fmtMeters(distance))}</th>
+      ${swims.map((swim) => {
+        const group = swim.groups.find((entry) => entry.distance === distance);
+        if (!group) return '<td class="muted">—</td>';
+        const fastest = group.median === fastestMedian.get(distance);
+        return `<td class="${fastest ? 'fastest' : ''}"><div class="set-cell">
+          <strong>${group.count}×</strong>
+          <span>best ${escapeHtml(fmtSwimPace(group.best))}</span>
+          <span>median ${escapeHtml(fmtSwimPace(group.median))}</span>
+        </div></td>`;
+      }).join('')}
+    </tr>`
+  )).join('');
+  const setHeaders = swims.map((swim) => (
+    `<th style="color:${swim.color}">${escapeHtml(swim.activity.name)}</th>`
+  )).join('');
+
+  const cards = swims.map((swim) => {
+    const stats = swim.summary;
+    const templateOptions = templates.map((template) => (
+      `<option value="${escapeHtml(template.slug)}"${template.slug === swim.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
+    )).join('');
+    return `<section class="athlete" style="--accent:${swim.color}">
+      <div class="athlete-title">
+        <h2>${escapeHtml(swim.activity.name)}</h2>
+        <select class="template-select" data-activity-key="${escapeHtml(swim.activityKey)}"
+          data-current="${escapeHtml(swim.templateSlug)}"
+          aria-label="Workout for ${escapeHtml(swim.activity.name)}">
+          <option value="">No workout</option>${templateOptions}
+        </select>
+      </div>
+      <p class="meta">${escapeHtml(fmtDate(swim.activity.date))}</p>
+      <dl>
+        <div><dt>Distance</dt><dd>${escapeHtml(fmtDistance(stats.distance))}</dd></div>
+        <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(stats.timer))}</dd></div>
+        <div><dt>Avg interval pace</dt><dd>${escapeHtml(fmtSwimPace(stats.avgPace))}</dd></div>
+        <div><dt>Strokes</dt><dd>${Number.isFinite(stats.totalStrokes) ? Math.round(stats.totalStrokes) : '—'}</dd></div>
+        <div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>
+        <div><dt>Strokes/length</dt><dd>${Number.isFinite(stats.avgStrokePerLength) ? stats.avgStrokePerLength.toFixed(1) : '—'}</dd></div>
+      </dl>
+    </section>`;
+  }).join('');
+
+  const intervalTables = swims.map((swim) => {
+    if (!swim.intervals.length) {
+      return `<section class="interval-col"><h3>${escapeHtml(swim.activity.name)}</h3>
+        <p class="muted">No lap data.</p></section>`;
+    }
+    const summary = swim.summary;
+    const rows = swim.intervals.map((interval) => (
+      `<tr data-interval-type="${interval.type}" data-sync-row="${interval.index}"
+        data-distance="${dataNumber(interval.distance)}" data-timer="${dataNumber(interval.timer)}"
+        data-hr="${dataNumber(interval.avgHr)}" data-cadence="${dataNumber(interval.cadence)}"
+        data-strokes="${dataNumber(interval.strokes)}"
+        data-active-lengths="${dataNumber(interval.activeLengths)}">
+        <td>${interval.index}</td>
+        <td><span class="type-badge type-${interval.type}">${escapeHtml(SWIM_INTERVAL_LABELS[interval.type] || interval.type)}</span>
+          <span class="stroke">${escapeHtml(interval.strokeLabel)}</span></td>
+        <td data-col="dist">${escapeHtml(fmtMeters(interval.distance))}</td>
+        <td data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
+        <td data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
+        <td data-col="strokes">${Number.isFinite(interval.strokes) ? Math.round(interval.strokes) : '—'}</td>
+        <td data-col="swolf">${Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—'}</td>
+        <td data-col="hr">${escapeHtml(fmtHr(interval.avgHr))}</td>
+        <td data-col="cadence">${Number.isFinite(interval.cadence) ? Math.round(interval.cadence) : '—'}</td>
+      </tr>`
+    )).join('');
+    const summaryRow = `<tr class="summary-row">
+      <td class="muted">—</td>
+      <td class="muted">Summary</td>
+      <td data-col="dist" data-sum-metric="dist">${escapeHtml(fmtMeters(summary.distance))}</td>
+      <td data-col="time" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td data-col="pace" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
+      <td data-col="strokes" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
+        ? Math.round(summary.totalStrokes) : '—'}</td>
+      <td data-col="swolf" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
+      <td data-col="hr" data-sum-metric="hr">${escapeHtml(fmtHr(swim.activity.stats?.avgHr))}</td>
+      <td data-col="cadence" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
+        ? Math.round(summary.avgCadence) : '—'}</td>
+    </tr>`;
+    return `<section class="interval-col"><h3 style="color:${swim.color}">${escapeHtml(swim.activity.name)}</h3>
+      <div class="table-wrap"><table class="interval-table selectable">
+        <thead><tr><th>#</th><th>Type</th><th data-col="dist">Dist</th><th data-col="time">Time</th>
+          <th data-col="pace">Pace</th><th data-col="strokes">Strokes</th>
+          <th data-col="swolf">SWOLF</th><th data-col="hr">HR</th>
+          <th data-col="cadence">Cadence</th></tr></thead>
+        <tbody>${rows}${summaryRow}</tbody></table></div></section>`;
+  }).join('');
+
+  const plotMetrics = [
+    { key: 'pace', label: 'Pace', short: 'Pace', unit: '/100 m', plotFormat: 'pace',
+      value: (sample) => (sample.speed > 0.05 ? 100 / sample.speed : null),
+      format: paceLabel, invert: true, defaultMax: DEFAULT_PACE_MAX },
+    { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
+      value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
+    { key: 'cadence', label: 'Stroke rate', short: 'Cadence', unit: 'spm', plotFormat: 'integer',
+      value: (sample) => sample.cad, format: numberLabel, minZero: true },
+  ];
+  const plotSection = buildFocusPlots({
+    series: swims.map((swim) => ({
+      name: swim.activity.name,
+      color: swim.color,
+      dash: swim.dash,
+      samples: swim.activity.samples || [],
+      intervals: intervalsWithTimes(swim.intervals),
+    })),
+    metrics: plotMetrics,
+    typeColors: SWIM_TYPE_COLORS,
+    colors,
+  });
+  const swimMap = buildSwimMap({
+    swims: swims
+      .filter((swim) => swim.summary.isOpenWater && swim.route.length > 1)
+      .map((swim) => ({
+        activity: swim.activity,
+        color: swim.color,
+        route: swim.route,
+        duration: swim.duration,
+      })),
+    dark,
+    colors,
+    mapId: 'swim-map',
+  });
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swim comparison — ${activities.length} swims</title>
+${swimMap.head}
+<style>
+:root { color-scheme: ${dark ? 'dark' : 'light'}; }
+* { box-sizing: border-box; }
+body { margin:0; background:${colors.bg}; color:${colors.text};
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height:1.45; }
+.wrap { max-width:1480px; margin:0 auto; padding:32px 24px 48px; }
+header { padding-bottom:18px; border-bottom:1px solid ${colors.border}; margin-bottom:22px; }
+.eyebrow { margin:0; color:${colors.muted}; font-size:10px; font-weight:650;
+  letter-spacing:.12em; text-transform:uppercase; }
+h1 { margin:6px 0 4px; font-size:26px; letter-spacing:-.02em; }
+.sub { margin:0; color:${colors.muted}; font-size:12px; }
+.athletes { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+  gap:14px; margin-bottom:22px; }
+.athlete { background:${colors.panel}; border:1px solid ${colors.border};
+  border-top:3px solid var(--accent); border-radius:12px; padding:16px; }
+.athlete h2 { margin:0 0 3px; font-size:16px; }
+.athlete-title { display:flex; align-items:flex-start; justify-content:space-between;
+  gap:10px; }
+.template-select { max-width:180px; padding:4px 6px; border:1px solid ${colors.border};
+  border-radius:6px; background:${colors.panel2}; color:${colors.text}; font-size:11px; }
+.athlete .meta { margin:0; color:${colors.muted}; font-size:11px; }
+dl { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 0; }
+dt { color:${colors.muted}; font-size:9px; text-transform:uppercase; letter-spacing:.06em; }
+dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.panel { margin-top:18px; padding:16px; background:${colors.panel};
+  border:1px solid ${colors.border}; border-radius:12px; }
+.panel h2 { margin:0 0 8px; color:${colors.muted}; font-size:12px;
+  text-transform:uppercase; letter-spacing:.07em; }
+.muted { color:${colors.muted}; }
+.table-wrap { overflow-x:auto; }
+.set-table, .interval-table { border-collapse:collapse;
+  font-size:11px; font-variant-numeric:tabular-nums; }
+.set-table { width:100%; min-width:720px; }
+.interval-table { width:auto; min-width:0; }
+.set-table th, .set-table td, .interval-table th, .interval-table td {
+  padding:8px; border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.set-table th:first-child, .set-table td:first-child,
+.interval-table th:first-child, .interval-table td:first-child { text-align:left; }
+.set-table thead th, .interval-table thead th { color:${colors.muted}; font-size:9px;
+  text-transform:uppercase; letter-spacing:.05em; }
+.set-cell { display:flex; flex-direction:column; gap:1px; }
+.set-cell strong { font-weight:650; }
+.set-cell span { color:${colors.muted}; font-size:10px; }
+.set-table td.fastest {
+  box-shadow: inset 3px 0 0 #22c55e;
+  background: rgba(34, 197, 94, 0.08);
+}
+.interval-head { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.interval-filters { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center;
+  color:${colors.muted}; font-size:10px; }
+.type-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.type-filter.is-empty { opacity:.4; cursor:default; }
+.type-filter input { accent-color:${colors.text}; }
+.type-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.type-warmup { color:#38bdf8; }
+.type-swim { color:#22c55e; }
+.type-drill { color:#f59e0b; }
+.type-recovery { color:#a78bfa; }
+.type-rest { color:#94a3b8; }
+.type-cooldown { color:#fb7185; }
+.type-count { color:${colors.muted}; }
+.interval-controls { display:flex; align-items:flex-start; justify-content:space-between;
+  gap:8px 16px; flex-wrap:wrap; margin:8px 0 0; }
+.column-filters { display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+  color:${colors.muted}; font-size:10px; }
+.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.column-filter input { accent-color:${colors.text}; }
+.interval-filters { margin-left:auto; justify-content:flex-end; }
+.interval-grid { display:flex; align-items:flex-start; gap:14px; margin-top:12px;
+  overflow-x:auto; padding-bottom:4px; }
+.interval-col { flex:0 0 auto; min-width:360px; }
+.interval-col h3 { margin:0 0 6px; font-size:12px; }
+.type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
+  border-radius:999px; font-size:9px; font-weight:600; }
+.stroke { display:block; color:${colors.muted}; font-size:9px; }
+.interval-table .summary-row td, .interval-table .summary-row th {
+  background: rgba(148, 163, 184, 0.08);
+  border-top: 1px solid ${colors.border};
+  font-weight: 650;
+}
+.selectable tbody tr { cursor:pointer; }
+.selectable tbody tr.is-selected td, .selectable tbody tr.is-selected th {
+  background: rgba(77, 171, 247, 0.18);
+}
+${focusPlotCss(colors)}
+${swimMap.css}
+footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
+@media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
+</style></head>
+<body><div class="wrap">
+<header><p class="eyebrow">FitStack · Swim comparison</p>
+<h1>Swim comparison</h1>
+<p class="sub">${activities.length} swims · ${escapeHtml(strokeLabel)} · click rows to highlight</p></header>
+<div class="athletes">${cards}</div>
+${swimMap.section}
+${plotSection}
+<section class="panel">
+  <h2>Set comparison · ${escapeHtml(strokeLabel)}</h2>
+  ${distances.length ? `<div class="table-wrap"><table class="set-table selectable">
+    <thead><tr><th>Distance</th>${setHeaders}</tr></thead>
+    <tbody>${setRows}</tbody></table></div>` : '<p class="muted">No grouped sets for this selection; individual intervals are below.</p>'}
+</section>
+<section class="panel">
+  <h2>All intervals</h2>
+  <div class="interval-controls">
+    <div class="column-filters"><span class="filter-label">Columns</span>${columnFilters}</div>
+    <div class="interval-filters">${intervalFilters}</div>
+  </div>
+  <div class="interval-grid">${intervalTables}</div>
+</section>
+<footer>Generated by FitStack · non-drill sets exclude rest and drill; all intervals include every lap. Click a row to highlight that interval in every swim.</footer>
+</div>
+<script>
+(() => {
+  const pad2 = (value) => String(Math.floor(Math.abs(value))).padStart(2, '0');
+  const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
+  const fmtDuration = (seconds) => {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+    const total = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours > 0
+      ? hours + ':' + pad2(minutes) + ':' + pad2(secs)
+      : minutes + ':' + pad2(secs);
+  };
+  const fmtPace = (secondsPer100) => {
+    if (!Number.isFinite(secondsPer100) || secondsPer100 <= 0) return '—';
+    const total = Math.round(secondsPer100);
+    return Math.floor(total / 60) + ':' + pad2(total % 60);
+  };
+  const updateSummaries = (hidden) => {
+    for (const table of document.querySelectorAll('.interval-table')) {
+      let distance = 0;
+      let timer = 0;
+      let hrSum = 0;
+      let hrWeight = 0;
+      let cadenceSum = 0;
+      let cadenceWeight = 0;
+      let strokes = 0;
+      let swolfTimer = 0;
+      let swolfStrokes = 0;
+      let swolfLengths = 0;
+      let visible = 0;
+      for (const row of table.querySelectorAll('tbody tr[data-interval-type]')) {
+        if (hidden.has(row.dataset.intervalType)) continue;
+        visible += 1;
+        const lapDistance = num(row.dataset.distance);
+        const lapTimer = num(row.dataset.timer);
+        const hr = num(row.dataset.hr);
+        const cadence = num(row.dataset.cadence);
+        const lapStrokes = num(row.dataset.strokes);
+        const activeLengths = num(row.dataset.activeLengths);
+        if (Number.isFinite(lapDistance)) distance += lapDistance;
+        if (Number.isFinite(lapTimer)) timer += lapTimer;
+        if (Number.isFinite(hr) && Number.isFinite(lapTimer) && lapTimer > 0) {
+          hrSum += hr * lapTimer;
+          hrWeight += lapTimer;
+        }
+        if (Number.isFinite(cadence) && Number.isFinite(lapTimer) && lapTimer > 0) {
+          cadenceSum += cadence * lapTimer;
+          cadenceWeight += lapTimer;
+        }
+        if (Number.isFinite(lapStrokes)) strokes += lapStrokes;
+        if (Number.isFinite(activeLengths) && activeLengths > 0) {
+          swolfTimer += Number.isFinite(lapTimer) ? lapTimer : 0;
+          swolfStrokes += Number.isFinite(lapStrokes) ? lapStrokes : 0;
+          swolfLengths += activeLengths;
+        }
+      }
+      const set = (metric, text) => {
+        const cell = table.querySelector(
+          '.summary-row [data-sum-metric="' + metric + '"]',
+        );
+        if (cell) cell.textContent = text;
+      };
+      if (!visible) {
+        for (const metric of ['dist', 'time', 'pace', 'strokes', 'swolf', 'hr', 'cadence']) {
+          set(metric, '—');
+        }
+        continue;
+      }
+      set('dist', distance > 0 ? Math.round(distance) + ' m' : '—');
+      set('time', timer > 0 ? fmtDuration(timer) : '—');
+      set('pace', distance > 0 && timer > 0 ? fmtPace((timer / distance) * 100) : '—');
+      set('strokes', strokes > 0 ? String(Math.round(strokes)) : '—');
+      set('swolf', swolfLengths > 0
+        ? String(Math.round((swolfTimer + swolfStrokes) / swolfLengths)) : '—');
+      set('hr', hrWeight > 0 ? String(Math.round(hrSum / hrWeight)) : '—');
+      set('cadence', cadenceWeight > 0
+        ? String(Math.round(cadenceSum / cadenceWeight)) : '—');
+    }
+  };
+
+  const filters = [...document.querySelectorAll('[data-interval-filter]')];
+  const apply = () => {
+    const hidden = new Set(filters.filter((input) => !input.checked)
+      .map((input) => input.dataset.intervalFilter));
+    for (const row of document.querySelectorAll('[data-interval-type]')) {
+      row.hidden = hidden.has(row.dataset.intervalType);
+    }
+    updateSummaries(hidden);
+  };
+  filters.forEach((input) => input.addEventListener('change', apply));
+  apply();
+  const columnFilters = [...document.querySelectorAll('[data-column-filter]')];
+  const applyColumns = () => {
+    const hidden = new Set(columnFilters.filter((input) => !input.checked)
+      .map((input) => input.dataset.columnFilter));
+    for (const cell of document.querySelectorAll('[data-col]')) {
+      cell.hidden = hidden.has(cell.dataset.col);
+    }
+  };
+  columnFilters.forEach((input) => input.addEventListener('change', applyColumns));
+  applyColumns();
+  document.querySelectorAll('table.selectable tbody tr').forEach((row) => {
+    row.addEventListener('click', (event) => {
+      if (row.classList.contains('summary-row')) return;
+      if (event.target.closest('a, button, input, select')) return;
+      const key = row.dataset.syncRow;
+      if (!key) {
+        row.classList.toggle('is-selected');
+        return;
+      }
+      const group = [...document.querySelectorAll(
+        'table.selectable tbody tr[data-sync-row="' + key + '"]',
+      )];
+      const selected = group.some((entry) => entry.classList.contains('is-selected'));
+      document.querySelectorAll('table.selectable tbody tr.is-selected')
+        .forEach((entry) => entry.classList.remove('is-selected'));
+      if (!selected) {
+        group.forEach((entry) => entry.classList.add('is-selected'));
+      }
+    });
+  });
+
+  document.querySelectorAll('.template-select').forEach((select) => {
+    select.addEventListener('change', () => {
+      if (window.opener && typeof window.opener.applyWorkoutTemplate === 'function') {
+        window.opener.applyWorkoutTemplate(
+          select.dataset.activityKey, select.value, 'swim',
+        );
+      }
+    });
+  });
+})();
+</script>
+<script>${focusPlotScript()}</script>
+${swimMap.script}
+</body></html>`;
+}

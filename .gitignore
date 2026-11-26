@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Local tooling, virtual environments and caches
+# ---------------------------------------------------------------------------
+env/
+.venv/
+venv/
+.pylibs/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Downloaded and private activity data
+# Keep the empty data/activities folder, ignore every activity file and cache.
+# ---------------------------------------------------------------------------
+/data/*
+!/data/activities/
+/data/activities/*
+!/data/activities/.gitkeep
+/data/activity-cache/
+/data/demo/
+
+# ---------------------------------------------------------------------------
+# Personal saved comparisons and workouts
+# Keep the empty folders so the server has somewhere to write.
+# ---------------------------------------------------------------------------
+comparisons/*
+!comparisons/.gitkeep
+workouts/*
+!workouts/.gitkeep
+
+# ---------------------------------------------------------------------------
+# Credentials and tokens
+# ---------------------------------------------------------------------------
+.garmin_tokens/
+garmin_tokens.json
+.env
+.env.*
+!.env.example
+
+# ---------------------------------------------------------------------------
+# Logs, temporary files and local scratch
+# ---------------------------------------------------------------------------
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*~
+/curl_response
+/screenshot.png
+
+# ---------------------------------------------------------------------------
+# OS and editor metadata
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.qwen/

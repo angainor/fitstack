@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Workouts — FitStack</title>
+  <script>
+    (() => {
+      try {
+        const requested = new URLSearchParams(window.location.search).get('theme');
+        const stored = localStorage.getItem('overlay-theme');
+        const theme = requested === 'light' || requested === 'dark'
+          ? requested
+          : (stored === 'light' || stored === 'dark'
+            ? stored
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light' : 'dark'));
+        document.documentElement.dataset.theme = theme;
+        if (requested === 'light' || requested === 'dark') {
+          localStorage.setItem('overlay-theme', requested);
+        }
+      } catch (_) {
+        // Keep the dark default.
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/workouts.css">
+</head>
+<body class="workouts-page">
+  <div class="workouts-shell">
+    <header class="workouts-header">
+      <div>
+        <p class="eyebrow">FitStack · Workouts</p>
+        <h1>Workouts</h1>
+        <p class="sub">Define intervals by time or distance, save the workout under
+          <code>workouts/</code>, then attach it to an activity in a focus window.</p>
+      </div>
+      <a id="back-to-overlay" class="btn" href="overlay.html">Back to FitStack</a>
+    </header>
+    <p id="editor-load-error" class="editor-status is-error" hidden>
+      This page needs the local server. Start <code>./run.sh</code> and open
+      <code>http://127.0.0.1:8000/workouts.html</code>. If you opened it from disk,
+      open <code>overlay.html</code> and use its <strong>Workouts</strong> button
+      instead; there the editor saves in this browser.
+    </p>
+
+    <main class="workouts-grid">
+      <aside class="workouts-list">
+        <div class="list-head">
+          <h2>Workouts</h2>
+          <button id="new-template" class="btn btn-primary btn-sm" type="button">New</button>
+        </div>
+        <ul id="template-list"></ul>
+        <p id="api-note" class="muted small"></p>
+      </aside>
+
+      <section class="workouts-editor">
+        <form id="template-form">
+          <label class="field">
+            <span>Workout name</span>
+            <input id="template-name" type="text" maxlength="80" autocomplete="off"
+              placeholder="e.g. 3 × 8 min threshold or 8 × 400 m">
+          </label>
+
+          <div class="intervals-head">
+            <h2>Intervals</h2>
+            <div class="interval-buttons">
+              <button id="add-interval" class="btn btn-sm" type="button">Add interval</button>
+              <button id="add-repeat" class="btn btn-sm" type="button">Add repeat</button>
+            </div>
+          </div>
+          <p class="muted small">Time accepts <code>mm:ss</code> or seconds. Distance accepts
+            <code>400 m</code>, <code>1.0 km</code> or metres.</p>
+          <div id="interval-rows" class="interval-rows"></div>
+
+          <div class="editor-actions">
+            <button class="btn btn-primary" type="submit">Save workout</button>
+            <button id="delete-template" class="btn btn-danger" type="button" disabled>Delete</button>
+            <button id="export-workouts" class="btn" type="button">Export</button>
+            <button id="import-workouts" class="btn" type="button">Import</button>
+            <input id="import-workouts-file" type="file" accept=".json,application/json" multiple hidden>
+          </div>
+          <p id="editor-status" class="editor-status" role="status"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { initWorkoutEditor } from './js/workout-editor.js';
+    initWorkoutEditor();
+  </script>
+  <script>
+    (() => {
+      const warning = document.getElementById('editor-load-error');
+      const show = () => {
+        if (warning) warning.hidden = false;
+      };
+      if (window.location.protocol === 'file:') show();
+      window.setTimeout(() => {
+        if (document.body.dataset.editorReady !== '1') show();
+      }, 1200);
+    })();
+  </script>
+</body>
+</html>
