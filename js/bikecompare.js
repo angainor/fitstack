@@ -355,6 +355,7 @@ export function buildBikeCompareHtml(activities, {
         markers[index].setLatLng([point.lat, point.lon]);
       }
     });
+    document.dispatchEvent(new CustomEvent('focus-playback', { detail: { seconds } }));
   };
   slider.addEventListener('input', update);
   update();

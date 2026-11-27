@@ -376,6 +376,7 @@ export function buildFocusPlots({
       + `<g class="plot-overlays" clip-path="url(#${clipId})">${overlays.join('')}</g>`
       + `<g class="plot-lines" clip-path="url(#${clipId})">${lines.join('')}</g>`
       + '<g class="plot-selection-layer"></g>'
+      + '<g class="plot-playback-lines"></g>'
       + `<g class="plot-xaxis">${xAxis}</g>`
       + `<line class="plot-cursor" x1="${PAD.left}" y1="${PAD.top}"`
       + ` x2="${PAD.left}" y2="${PAD.top + PLOT_HEIGHT}" style="display:none"></line>`
@@ -469,6 +470,8 @@ export function focusPlotCss(colors) {
   pointer-events:none; }
 .plot-selection { fill:rgba(77,171,247,0.16); stroke:#4dabf7; stroke-width:1;
   pointer-events:none; }
+.plot-playback-line { stroke-width:1.4; stroke-dasharray:2 3; opacity:.9;
+  pointer-events:none; }
 .plot-hit { cursor:crosshair; }
 .selection-stats { margin-top:14px; padding-top:10px; border-top:1px solid ${colors.border}; }
 .selection-stats[hidden] { display:none; }
@@ -535,11 +538,13 @@ export function focusPlotScript() {
   let axisMode = 'time';
   let selection = null;
   let drag = null;
+  let playbackTime = 0;
   const plotPanel = document.querySelector('.plot-panel');
   const sport = plotPanel?.dataset.sport || 'generic';
   const statsBox = plotPanel?.querySelector('.selection-stats');
   const statsHead = statsBox?.querySelector('thead');
   const statsBody = statsBox?.querySelector('tbody');
+  const hasPlayback = Boolean(document.getElementById('time-slider'));
   const NS = 'http://www.w3.org/2000/svg';
   const makeSvg = (name, attrs) => {
     const element = document.createElementNS(NS, name);
@@ -656,6 +661,7 @@ export function focusPlotScript() {
     const cursor = figure.querySelector('.plot-cursor');
     const tooltip = figure.querySelector('.plot-tooltip');
     const selectionLayer = figure.querySelector('.plot-selection-layer');
+    const playbackLayer = figure.querySelector('.plot-playback-lines');
     if (!svg || !grid || !overlaysGroup || !lines || !xAxisGroup
       || !minInput || !maxInput || !hit || !cursor || !tooltip) {
       continue;
@@ -804,12 +810,15 @@ export function focusPlotScript() {
         }
       }
       drawSelection();
+      drawPlayback(playbackTime);
     };
 
     minInput.addEventListener('input', render);
     maxInput.addEventListener('input', render);
     render();
-    plotStates.push({ figure, render, svg, data, hit, selectionLayer });
+    plotStates.push({
+      figure, render, svg, data, hit, selectionLayer, playbackLayer,
+    });
 
     hit.addEventListener('pointermove', (event) => {
       const rect = svg.getBoundingClientRect();
@@ -898,6 +907,43 @@ export function focusPlotScript() {
         width: (x2 - x1).toFixed(1),
         height: data.plot.height,
       }));
+    }
+  }
+
+  function drawPlayback(seconds) {
+    if (!hasPlayback) return;
+    for (const state of plotStates) {
+      const layer = state.playbackLayer;
+      if (!layer) continue;
+      layer.replaceChildren();
+      const data = state.data;
+      const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const plotWidth = data.plot.width - data.plot.left - data.plot.right;
+      const xFor = (value) => (
+        data.plot.left + (Math.max(0, Math.min(xMax, value)) / xMax) * plotWidth
+      );
+      for (const series of data.series) {
+        if (useDistance && !hasSeriesDistance(series)) continue;
+        const points = series.points || [];
+        if (!points.length) continue;
+        const lastTime = points[points.length - 1][0];
+        const time = Math.max(0, Math.min(seconds, lastTime));
+        let value = time;
+        if (useDistance) {
+          value = distanceAt(series, time);
+          if (!Number.isFinite(value)) continue;
+        }
+        const x = xFor(value).toFixed(1);
+        layer.append(makeSvg('line', {
+          class: 'plot-playback-line',
+          x1: x,
+          x2: x,
+          y1: data.plot.top,
+          y2: data.plot.top + data.plot.height,
+          stroke: series.color,
+        }));
+      }
     }
   }
 
@@ -1061,6 +1107,18 @@ export function focusPlotScript() {
     drag = null;
     drawSelection();
   });
+
+  const playbackSlider = document.getElementById('time-slider');
+  if (playbackSlider) {
+    playbackTime = Number(playbackSlider.value) || 0;
+    drawPlayback(playbackTime);
+    document.addEventListener('focus-playback', (event) => {
+      const seconds = Number(event.detail?.seconds);
+      if (!Number.isFinite(seconds)) return;
+      playbackTime = seconds;
+      drawPlayback(playbackTime);
+    });
+  }
 
   const axisButtons = [...document.querySelectorAll('[data-plot-axis]')];
   const setAxis = (mode) => {

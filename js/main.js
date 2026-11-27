@@ -1492,7 +1492,8 @@ function buildSwimCompareHtml(
     </div>
   </section>`;
 
-  const athleteCard = (activity, groups, color, activityKey, templateSlug, intervalCount) => {
+  const athleteCard = (activity, color, activityKey, templateSlug) => {
+    const stats = buildSwimSummary(activity);
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
     )).join('');
@@ -1507,14 +1508,12 @@ function buildSwimCompareHtml(
       </div>
       <p class="meta">${escapeHtml(fmtDate(activity.date))} · ${waterLabel(activity)}</p>
       <dl>
-        <div><dt>Session</dt><dd>${escapeHtml(fmtDistance(activity.stats?.distance))}</dd></div>
-        <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(activity.stats?.duration))}</dd></div>
-        <div><dt>Avg HR</dt><dd>${Number.isFinite(activity.stats?.avgHr)
-          ? `${Math.round(activity.stats.avgHr)} bpm` : '—'}</dd></div>
-        <div><dt>${groups.length ? `${escapeHtml(strokeLabel)} reps` : (templateSlug ? 'Workout intervals' : 'Intervals')}</dt>
-          <dd>${groups.length
-            ? groups.reduce((sum, group) => sum + group.count, 0)
-            : intervalCount}</dd></div>
+        <div><dt>Distance</dt><dd>${escapeHtml(fmtDistance(stats.distance))}</dd></div>
+        <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(stats.timer))}</dd></div>
+        <div><dt>Avg interval pace</dt><dd>${escapeHtml(fmtSwimPace(stats.avgPace))}</dd></div>
+        <div><dt>Strokes</dt><dd>${Number.isFinite(stats.totalStrokes) ? Math.round(stats.totalStrokes) : '—'}</dd></div>
+        <div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>
+        <div><dt>Strokes/length</dt><dd>${Number.isFinite(stats.avgStrokePerLength) ? stats.avgStrokePerLength.toFixed(1) : '—'}</dd></div>
       </dl>
     </section>`;
   };
@@ -1676,8 +1675,8 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 <h1>${escapeHtml(first.name)} <em>vs</em> ${escapeHtml(second.name)}</h1>
 <p class="sub">${escapeHtml(strokeLabel)} · set comparison excludes rest/drill · all intervals below</p></div></header>
 <div class="athletes">
-  ${athleteCard(first, firstGroups, firstColor, firstKey, firstTemplate?.slug || '', firstIntervals.length)}
-  ${athleteCard(second, secondGroups, secondColor, secondKey, secondTemplate?.slug || '', secondIntervals.length)}
+  ${athleteCard(first, firstColor, firstKey, firstTemplate?.slug || '')}
+  ${athleteCard(second, secondColor, secondKey, secondTemplate?.slug || '')}
 </div>
 ${swimMap.section}
 ${plotSection}
@@ -2031,6 +2030,7 @@ function buildRunCompareHtmlLegacy(first, second) {
         markers[key].setLatLng([point.lat, point.lon]);
       }
     }
+    document.dispatchEvent(new CustomEvent('focus-playback', { detail: { seconds } }));
   };
   slider.addEventListener('input', update);
   update();
