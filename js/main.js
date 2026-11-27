@@ -2101,12 +2101,12 @@ function refresh({ resetChart = false } = {}) {
   setComparisonButtons();
 }
 
-function addActivities(activities) {
+function addActivities(activities, { visible = true } = {}) {
   if (!activities.length) return;
   assignColors(activities);
   for (const activity of activities) {
     state.activities.push(activity);
-    state.visible.add(activity.id);
+    if (visible) state.visible.add(activity.id);
   }
   if (!state.baselineId) state.baselineId = activities[0].id;
   refresh({ resetChart: true });
@@ -2124,14 +2124,34 @@ function removeActivity(id) {
 }
 
 function toggleVisibility(id) {
-  if (state.visible.has(id)) state.visible.delete(id);
-  else state.visible.add(id);
-  updateMetricAvailability();
-  updateStats();
-  applyChartVisibility();
-  updateSwim();
-  updateRun();
-  updateVisibilityToggle();
+  if (state.visible.has(id)) {
+    state.visible.delete(id);
+    updateMetricAvailability();
+    updateStats();
+    applyChartVisibility();
+    updateSwim();
+    updateRun();
+    updateVisibilityToggle();
+    return;
+  }
+
+  const activity = state.activities.find((item) => item.id === id);
+  const reveal = () => {
+    state.visible.add(id);
+    updateMetricAvailability();
+    updateStats();
+    applyChartVisibility();
+    updateSwim();
+    updateRun();
+    updateVisibilityToggle();
+  };
+  if (activity && !activity.detailLoaded) {
+    ensureFocusActivities([activity]).then((loaded) => {
+      if (loaded) reveal();
+    });
+    return;
+  }
+  reveal();
 }
 
 function clearAll() {
@@ -2241,7 +2261,7 @@ async function handleFiles(fileList) {
   }
 
   if (added.length) {
-    addActivities(added);
+    addActivities(added, { visible: false });
     const suffix = errors.length ? ` · ${errors.length} skipped` : '';
     toast(`Loaded ${added.length} activit${added.length === 1 ? 'y' : 'ies'}${suffix}`,
       errors.length ? 'warn' : 'success');
@@ -2467,9 +2487,9 @@ async function saveCurrentComparison() {
   }
 }
 
-function applyResolvedComparison(comparison, resolved) {
+function applyResolvedComparison(comparison, resolved, { hideAll = false } = {}) {
   resetFilters();
-  state.visible = new Set(resolved.visibleIds);
+  state.visible = hideAll ? new Set() : new Set(resolved.visibleIds);
   state.compareSelection = new Set(resolved.compareIds);
   state.baselineId = resolved.baselineId;
   state.options.xMode = resolved.options.xMode;
@@ -2522,7 +2542,7 @@ function restoreSummaryActivities(snapshot) {
     seen.add(entry.key);
     added.push(activityFromSummary(entry, `summary:${entry.key}`));
   }
-  if (added.length) addActivities(added);
+  if (added.length) addActivities(added, { visible: false });
   return added.length;
 }
 
@@ -2691,7 +2711,7 @@ async function loadSelectedComparison() {
   try {
     const comparison = await fetchComparison(slug);
     pendingComparison = null;
-    restoreSummaryActivities(comparison.state);
+    const summaryAdded = restoreSummaryActivities(comparison.state);
     let resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     if (resolved.missing.length) {
       const fallbackEntries = missingSnapshotActivities(comparison.state)
@@ -2715,7 +2735,9 @@ async function loadSelectedComparison() {
       );
       return;
     }
-    applyResolvedComparison(comparison, resolved);
+    applyResolvedComparison(comparison, resolved, {
+      hideAll: summaryAdded > 0 || state.activities.some((activity) => activity.summaryOnly),
+    });
   } catch (error) {
     toast(error.message || 'Could not load comparison', 'error');
   } finally {
@@ -2788,8 +2810,15 @@ function bindEvents() {
       (activity) => !state.visible.has(activity.id),
     );
     state.visible = allHidden
-      ? new Set(state.activities.map((activity) => activity.id))
+      ? new Set(
+        state.activities
+          .filter((activity) => activity.detailLoaded)
+          .map((activity) => activity.id),
+      )
       : new Set();
+    if (allHidden && state.visible.size < state.activities.length) {
+      toast('Showing loaded activities; use the eye to load the others.', 'info');
+    }
     updateMetricAvailability();
     updateStats();
     applyChartVisibility();
