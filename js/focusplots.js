@@ -434,10 +434,26 @@ export function focusPlotCss(colors) {
   return `
 .plot-head { display:flex; align-items:flex-start; justify-content:space-between;
   gap:8px 16px; flex-wrap:wrap; }
-.plot-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+.plot-controls { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center;
   color:${colors.muted}; font-size:10px; }
-.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-.column-filter input { margin:0; accent-color:${colors.text}; }
+.plot-controls .column-filter {
+  display:flex; align-items:center; gap:5px; position:relative;
+  min-height:22px; padding:2px 7px; border:1px solid ${colors.border};
+  border-radius:999px; background:transparent; color:${colors.muted};
+  white-space:nowrap; cursor:pointer; line-height:1.2; }
+.plot-controls .column-filter::before {
+  content:""; display:flex; align-items:center; justify-content:center;
+  flex:0 0 12px; width:12px; height:12px; font-size:9px; line-height:1;
+  border:1px solid currentColor; border-radius:4px; opacity:.7; }
+.plot-controls .column-filter:has(input:checked) {
+  color:${colors.text}; border-color:${colors.muted}; background:${colors.panel2}; }
+.plot-controls .column-filter:has(input:checked)::before {
+  content:"✓"; color:${colors.panel}; background:${colors.text};
+  border-color:${colors.text}; opacity:1; }
+.plot-controls .column-filter:focus-within {
+  outline:1px solid ${colors.text}; outline-offset:1px; }
+.plot-controls .column-filter input {
+  position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
 .plot-axis-switch { display:inline-flex; align-items:center; gap:3px; }
 .plot-axis-btn { border:1px solid ${colors.border}; background:transparent;
   color:${colors.muted}; border-radius:999px; padding:1px 7px; font:inherit;
