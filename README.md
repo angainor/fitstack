@@ -12,6 +12,7 @@ pace/speed, cadence, elevation, temperature and intervals side by side.
 - Stay local and simple: one HTML file works without a server; Python is only
   needed for the optional local server, workout files and sync.
 - Data analysis flexibility: show only data you need, set axis extents as you want.
+- Load 1000+ activities, search and filter them quickly by type / name / distance etc.
 
 ## Main features
 
@@ -22,19 +23,22 @@ pace/speed, cadence, elevation, temperature and intervals side by side.
   per-plot Y min/max boxes.
 - Searchable, sortable activity table with discipline-aware columns, range
   filters, baseline deltas, visibility/remove controls and compare checkboxes.
-- Focus windows for 2–4 runs, swims or bikes: laps/sets/workout intervals,
+- Focus windows for 1–4 runs, swims or bikes: laps/sets/workout intervals,
   type/column filters, summaries, route maps for runs, bikes and open-water
   swims, plus interval plots.
+- Statistics for selected parts of the activity: compare how you did on
+  the same climb on different occasions.
 - Workout editor with time or distance intervals, mixed repeats, local JSON
   storage and attachment to bikes, runs and swims.
 - Saved comparisons (server only): store the loaded activity set, eye
   visibility, compare checkboxes, baseline and chart options for later reload.
+- Cache activity statistics for fast loading of saved activity sets.
 - Dark/light theme.
 - Optional activity sync CLI.
 
 ## Screenshots
 
-The screenshots are from the built-in demo comparison. On GitHub, each paired
+The screenshots are from example real activities. On GitHub, each paired
 shot follows your light/dark theme automatically; the local `README.html`
 preview adds a manual Dark/Light switch.
 
@@ -63,6 +67,17 @@ plots above the lap table.
 
 **Interval filters.** Unchecking warm-up, recovery and cool-down leaves only
 the work reps; the plots, table and summary row follow the visible types.
+
+<img src="doc/selection_stats.png" alt="Focus-window plots with a drag-selected range and a Selection stats table below them, one row per activity.">
+
+**Selection stats.** Drag across any focus plot to select one shared range;
+the table below reports per-activity distance, time, pace or speed, heart rate,
+power, cadence, elevation gain and stride where available.
+
+<img src="doc/workouts.png" alt="FitStack Workouts editor with reusable intervals and repeat groups.">
+
+**Workouts.** Define intervals by time or distance, group them into repeats,
+and attach a saved workout to a run, bike or swim in its focus window.
 
 ## How to run
 
