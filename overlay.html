@@ -7062,6 +7062,7 @@ function buildFocusPlots({
   typeColors = {},
   colors,
   title = 'Plots',
+  sport = 'generic',
 } = {}) {
   const validSeries = (Array.isArray(series) ? series : [])
     .map((item) => {
@@ -7305,6 +7306,15 @@ function buildFocusPlots({
           Number(point.v.toFixed(4)),
           Number.isFinite(point.d) ? Number(point.d.toFixed(1)) : null,
         ]),
+        statsSamples: entry.item.samples.map((sample) => [
+          Number.isFinite(sample.elapsed) ? Number(sample.elapsed.toFixed(2)) : null,
+          Number.isFinite(sample.dist) ? Number(sample.dist.toFixed(1)) : null,
+          Number.isFinite(sample.hr) ? Number(sample.hr.toFixed(1)) : null,
+          Number.isFinite(sample.power) ? Number(sample.power.toFixed(1)) : null,
+          Number.isFinite(sample.speed) ? Number(sample.speed.toFixed(4)) : null,
+          Number.isFinite(sample.cad) ? Number(sample.cad.toFixed(1)) : null,
+          Number.isFinite(sample.alt) ? Number(sample.alt.toFixed(1)) : null,
+        ]),
       })),
     };
     const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
@@ -7328,6 +7338,7 @@ function buildFocusPlots({
       + `<g class="plot-grid">${grid.join('')}</g>`
       + `<g class="plot-overlays" clip-path="url(#${clipId})">${overlays.join('')}</g>`
       + `<g class="plot-lines" clip-path="url(#${clipId})">${lines.join('')}</g>`
+      + '<g class="plot-selection-layer"></g>'
       + `<g class="plot-xaxis">${xAxis}</g>`
       + `<line class="plot-cursor" x1="${PAD.left}" y1="${PAD.top}"`
       + ` x2="${PAD.left}" y2="${PAD.top + PLOT_HEIGHT}" style="display:none"></line>`
@@ -7363,15 +7374,18 @@ function buildFocusPlots({
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
 
-  return `<section class="panel plot-panel">`
+  return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}">`
     + '<div class="plot-head"><div>'
     + `<h2>${escapeHtml(title)}</h2>`
-    + '<p class="sub">Interval bands follow the table type filters. Hover a plot for values; leave a Y box blank for automatic scaling.</p>'
+    + '<p class="sub">Interval bands follow the table type filters. Drag across a plot to select a range; hover for values; leave a Y box blank for automatic scaling.</p>'
     + '</div><div class="plot-controls">' + axisSwitch
     + '<span class="filter-label">Plots</span>'
     + `${controls}${overlayToggle}</div></div>`
     + `<div class="plot-legend">${legend}</div>`
     + `<div class="plot-stack">${figures.join('')}</div>`
+    + '<div class="selection-stats" hidden><h2>Selection stats</h2>'
+    + '<div class="table-wrap"><table class="selection-table">'
+    + '<thead></thead><tbody></tbody></table></div></div>'
     + '</section>';
 }
 
@@ -7416,7 +7430,22 @@ function focusPlotCss(colors) {
 .plot-axis { fill:${colors.muted}; font-size:10px; font-variant-numeric:tabular-nums; }
 .plot-cursor { stroke:${colors.muted}; stroke-width:1; stroke-dasharray:3 3;
   pointer-events:none; }
+.plot-selection { fill:rgba(77,171,247,0.16); stroke:#4dabf7; stroke-width:1;
+  pointer-events:none; }
 .plot-hit { cursor:crosshair; }
+.selection-stats { margin-top:14px; padding-top:10px; border-top:1px solid ${colors.border}; }
+.selection-stats[hidden] { display:none; }
+.selection-stats h2 { margin:0 0 6px; font-size:12px; }
+.selection-table { width:100%; border-collapse:collapse; font-size:11px;
+  font-variant-numeric:tabular-nums; }
+.selection-table th, .selection-table td { padding:5px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.selection-table th:first-child, .selection-table td:first-child {
+  text-align:left; }
+.selection-table thead th { color:${colors.muted}; font-size:9px;
+  text-transform:uppercase; letter-spacing:.05em; }
+.selection-table .row-name { display:inline-flex; align-items:center; gap:5px; }
+.selection-table .row-name i { width:9px; height:9px; border-radius:50%; }
 .plot-tooltip { position:absolute; z-index:5; min-width:150px; max-width:280px;
   padding:8px 10px; background:${colors.panel2}; border:1px solid ${colors.border};
   border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.25);
@@ -7467,6 +7496,13 @@ function focusPlotScript() {
   }
 
   let axisMode = 'time';
+  let selection = null;
+  let drag = null;
+  const plotPanel = document.querySelector('.plot-panel');
+  const sport = plotPanel?.dataset.sport || 'generic';
+  const statsBox = plotPanel?.querySelector('.selection-stats');
+  const statsHead = statsBox?.querySelector('thead');
+  const statsBody = statsBox?.querySelector('tbody');
   const NS = 'http://www.w3.org/2000/svg';
   const makeSvg = (name, attrs) => {
     const element = document.createElementNS(NS, name);
@@ -7582,6 +7618,7 @@ function focusPlotScript() {
     const hit = figure.querySelector('.plot-hit');
     const cursor = figure.querySelector('.plot-cursor');
     const tooltip = figure.querySelector('.plot-tooltip');
+    const selectionLayer = figure.querySelector('.plot-selection-layer');
     if (!svg || !grid || !overlaysGroup || !lines || !xAxisGroup
       || !minInput || !maxInput || !hit || !cursor || !tooltip) {
       continue;
@@ -7729,12 +7766,13 @@ function focusPlotScript() {
           lines.append(makeSvg('polyline', attrs));
         }
       }
+      drawSelection();
     };
 
     minInput.addEventListener('input', render);
     maxInput.addEventListener('input', render);
     render();
-    plotStates.push({ figure, render });
+    plotStates.push({ figure, render, svg, data, hit, selectionLayer });
 
     hit.addEventListener('pointermove', (event) => {
       const rect = svg.getBoundingClientRect();
@@ -7801,6 +7839,192 @@ function focusPlotScript() {
     });
   }
 
+  function drawSelection() {
+    for (const state of plotStates) {
+      const layer = state.selectionLayer;
+      if (!layer) continue;
+      layer.replaceChildren();
+      if (!selection || selection.mode !== axisMode) continue;
+      const data = state.data;
+      const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const plotWidth = data.plot.width - data.plot.left - data.plot.right;
+      const start = Math.max(0, Math.min(xMax, Math.min(selection.start, selection.end)));
+      const end = Math.max(0, Math.min(xMax, Math.max(selection.start, selection.end)));
+      if (!(end > start)) continue;
+      const x1 = data.plot.left + (start / xMax) * plotWidth;
+      const x2 = data.plot.left + (end / xMax) * plotWidth;
+      layer.append(makeSvg('rect', {
+        class: 'plot-selection',
+        x: x1.toFixed(1),
+        y: data.plot.top,
+        width: (x2 - x1).toFixed(1),
+        height: data.plot.height,
+      }));
+    }
+  }
+
+  const statsColumns = sport === 'run' ? [
+    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
+    ['hr', 'Avg HR'], ['elev', 'Elev. gain'], ['cadence', 'Cadence'],
+    ['stride', 'Stride'],
+  ] : sport === 'bike' ? [
+    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
+    ['power', 'Avg power'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
+    ['cadence', 'Cadence'],
+  ] : sport === 'swim' ? [
+    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
+    ['hr', 'Avg HR'], ['cadence', 'Cadence'],
+  ] : [
+    ['distance', 'Distance'], ['time', 'Time'], ['hr', 'Avg HR'],
+  ];
+  const selectionDistance = (meters) => {
+    if (!Number.isFinite(meters)) return '—';
+    const km = meters / 1000;
+    if (km >= 100) return km.toFixed(0) + ' km';
+    if (km >= 10) return km.toFixed(1) + ' km';
+    return km.toFixed(2) + ' km';
+  };
+  const selectionPace = (secondsPerUnit) => {
+    if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
+    const total = Math.round(secondsPerUnit);
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  };
+  const computeSelectionStats = (series, start, end) => {
+    const index = axisMode === 'distance' ? 1 : 0;
+    const rows = (series.statsSamples || []).filter((row) => (
+      Number.isFinite(row[index]) && row[index] >= start && row[index] <= end
+    ));
+    if (!rows.length) return null;
+    let time = axisMode === 'time' ? end - start : rows[rows.length - 1][0] - rows[0][0];
+    let distance = axisMode === 'distance' ? end - start : null;
+    if (!Number.isFinite(distance) || distance <= 0) {
+      distance = 0;
+      for (let i = 1; i < rows.length; i += 1) {
+        const dt = rows[i][0] - rows[i - 1][0];
+        if (Number.isFinite(dt) && dt > 0 && Number.isFinite(rows[i][4])) {
+          distance += rows[i][4] * dt;
+        }
+      }
+      if (distance <= 0 && Number.isFinite(rows[0][1]) && Number.isFinite(rows[rows.length - 1][1])) {
+        distance = rows[rows.length - 1][1] - rows[0][1];
+      }
+    }
+    let hrSum = 0;
+    let hrWeight = 0;
+    let powerSum = 0;
+    let powerWeight = 0;
+    let cadenceSum = 0;
+    let cadenceWeight = 0;
+    for (let i = 1; i < rows.length; i += 1) {
+      const dt = rows[i][0] - rows[i - 1][0];
+      if (!(dt > 0)) continue;
+      if (Number.isFinite(rows[i][2])) { hrSum += rows[i][2] * dt; hrWeight += dt; }
+      if (Number.isFinite(rows[i][3])) { powerSum += rows[i][3] * dt; powerWeight += dt; }
+      if (Number.isFinite(rows[i][5])) { cadenceSum += rows[i][5] * dt; cadenceWeight += dt; }
+    }
+    let elevation = 0;
+    let elevationSeen = false;
+    for (let i = 1; i < rows.length; i += 1) {
+      if (Number.isFinite(rows[i][6]) && Number.isFinite(rows[i - 1][6])) {
+        elevation += Math.max(0, rows[i][6] - rows[i - 1][6]);
+        elevationSeen = true;
+      }
+    }
+    const speed = time > 0 && distance > 0 ? distance / time : null;
+    const cadence = cadenceWeight > 0 ? cadenceSum / cadenceWeight : null;
+    const runCadence = cadence === null ? null
+      : (sport === 'run' ? cadence * 2 : cadence);
+    const stride = sport === 'run' && runCadence > 0 && time > 0
+      ? distance / (runCadence * (time / 60)) : null;
+    return {
+      distance,
+      time,
+      speed,
+      pace: speed > 0 ? (sport === 'swim' ? 100 / speed : 1000 / speed) : null,
+      hr: hrWeight > 0 ? hrSum / hrWeight : null,
+      power: powerWeight > 0 ? powerSum / powerWeight : null,
+      cadence: runCadence,
+      elev: elevationSeen ? elevation : null,
+      stride,
+    };
+  };
+  const statText = (key, stats) => {
+    if (!stats) return '—';
+    if (key === 'distance') return selectionDistance(stats.distance);
+    if (key === 'time') return stats.time > 0 ? clock(stats.time) : '—';
+    if (key === 'pace') return selectionPace(stats.pace) + (sport === 'swim' ? ' /100 m' : ' /km');
+    if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) + ' km/h' : '—';
+    if (key === 'power') return Number.isFinite(stats.power) ? Math.round(stats.power) + ' W' : '—';
+    if (key === 'hr') return Number.isFinite(stats.hr) ? Math.round(stats.hr) + ' bpm' : '—';
+    if (key === 'elev') return Number.isFinite(stats.elev) ? Math.round(stats.elev) + ' m' : '—';
+    if (key === 'cadence') {
+      if (!Number.isFinite(stats.cadence)) return '—';
+      return Math.round(stats.cadence) + (sport === 'run' ? ' spm' : (sport === 'bike' ? ' rpm' : ''));
+    }
+    if (key === 'stride') return Number.isFinite(stats.stride) ? stats.stride.toFixed(2) + ' m' : '—';
+    return '—';
+  };
+  const escapeStat = (value) => String(value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const renderSelectionStats = (start, end) => {
+    if (!statsBox || !statsHead || !statsBody || !plotStates.length) return;
+    const data = plotStates[0].data;
+    statsHead.innerHTML = '<tr><th>Activity</th>'
+      + statsColumns.map(([, label]) => '<th>' + escapeStat(label) + '</th>').join('')
+      + '</tr>';
+    statsBody.innerHTML = data.series.map((series) => {
+      const stats = computeSelectionStats(series, start, end);
+      return '<tr><td><span class="row-name"><i style="background:'
+        + escapeStat(series.color) + '"></i>' + escapeStat(series.name)
+        + '</span></td>'
+        + statsColumns.map(([key]) => '<td>' + statText(key, stats) + '</td>').join('')
+        + '</tr>';
+    }).join('');
+    statsBox.hidden = false;
+  };
+  const valueFromEvent = (state, event) => {
+    const rect = state.svg.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const data = state.data;
+    const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+    const xMax = useDistance ? data.maxDistance : data.maxTime;
+    const plotWidth = data.plot.width - data.plot.left - data.plot.right;
+    const x = (event.clientX - rect.left) / rect.width * data.plot.width;
+    return Math.max(0, Math.min(xMax, (x - data.plot.left) / plotWidth * xMax));
+  };
+  for (const state of plotStates) {
+    state.hit.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const value = valueFromEvent(state, event);
+      drag = { state, startX: event.clientX };
+      selection = { mode: axisMode, start: value, end: value };
+      if (statsBox) statsBox.hidden = true;
+      drawSelection();
+    });
+  }
+  window.addEventListener('mousemove', (event) => {
+    if (!drag) return;
+    selection.end = valueFromEvent(drag.state, event);
+    drawSelection();
+  });
+  window.addEventListener('mouseup', (event) => {
+    if (!drag) return;
+    const moved = Math.abs(event.clientX - drag.startX);
+    if (moved < 3) {
+      selection = null;
+      if (statsBox) statsBox.hidden = true;
+    } else {
+      const start = Math.min(selection.start, selection.end);
+      const end = Math.max(selection.start, selection.end);
+      if (end > start) renderSelectionStats(start, end);
+    }
+    drag = null;
+    drawSelection();
+  });
+
   const axisButtons = [...document.querySelectorAll('[data-plot-axis]')];
   const setAxis = (mode) => {
     if (mode === 'distance'
@@ -7810,6 +8034,9 @@ function focusPlotScript() {
       return;
     }
     axisMode = mode;
+    selection = null;
+    drag = null;
+    if (statsBox) statsBox.hidden = true;
     for (const button of axisButtons) {
       const active = button.dataset.plotAxis === mode;
       button.classList.toggle('is-active', active);
@@ -8456,6 +8683,7 @@ function buildRunCompareHtml(activities, {
     metrics: plotMetrics,
     typeColors: RUN_TYPE_COLORS,
     colors,
+    sport: 'run',
   });
   return `<!doctype html>
 <html lang="en">
@@ -9109,6 +9337,7 @@ function buildSwimFocusHtml(activities, {
     metrics: plotMetrics,
     typeColors: SWIM_TYPE_COLORS,
     colors,
+    sport: 'swim',
   });
   const swimMap = buildSwimMap({
     swims: swims
@@ -10153,6 +10382,7 @@ function buildBikeCompareHtml(activities, {
     metrics: plotMetrics,
     typeColors: bikeTypeColors,
     colors,
+    sport: 'bike',
   });
 
   const rideCount = activities.length;
@@ -13053,6 +13283,7 @@ function buildSwimCompareHtml(
     metrics: plotMetrics,
     typeColors: SWIM_TYPE_COLORS,
     colors,
+    sport: 'swim',
   });
   const intervalCounts = new Map(SWIM_INTERVAL_ORDER.map((type) => [type, 0]));
   for (const interval of [...firstIntervals, ...secondIntervals]) {

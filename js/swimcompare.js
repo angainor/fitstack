@@ -231,6 +231,7 @@ export function buildSwimFocusHtml(activities, {
     metrics: plotMetrics,
     typeColors: SWIM_TYPE_COLORS,
     colors,
+    sport: 'swim',
   });
   const swimMap = buildSwimMap({
     swims: swims

@@ -388,6 +388,7 @@ export function buildBikeCompareHtml(activities, {
     metrics: plotMetrics,
     typeColors: bikeTypeColors,
     colors,
+    sport: 'bike',
   });
 
   const rideCount = activities.length;

@@ -1379,6 +1379,7 @@ function buildSwimCompareHtml(
     metrics: plotMetrics,
     typeColors: SWIM_TYPE_COLORS,
     colors,
+    sport: 'swim',
   });
   const intervalCounts = new Map(SWIM_INTERVAL_ORDER.map((type) => [type, 0]));
   for (const interval of [...firstIntervals, ...secondIntervals]) {

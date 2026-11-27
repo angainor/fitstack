@@ -443,6 +443,7 @@ export function buildRunCompareHtml(activities, {
     metrics: plotMetrics,
     typeColors: RUN_TYPE_COLORS,
     colors,
+    sport: 'run',
   });
   return `<!doctype html>
 <html lang="en">
