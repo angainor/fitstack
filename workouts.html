@@ -93,6 +93,16 @@
   </script>
   <script>
     (() => {
+      const back = document.getElementById('back-to-overlay');
+      if (back) {
+        back.addEventListener('click', (event) => {
+          if (window.opener && !window.opener.closed) {
+            event.preventDefault();
+            window.opener.focus();
+            window.close();
+          }
+        });
+      }
       const warning = document.getElementById('editor-load-error');
       const show = () => {
         if (warning) warning.hidden = false;
