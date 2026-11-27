@@ -62,6 +62,20 @@ test('comparison state: restore reports missing files and maps ids', () => {
   assert.equal(none.baselineId, null);
 });
 
+test('comparison state: an explicit null cache id drops a stale cache entry', () => {
+  const cacheId = `${'b'.repeat(64)}.fit`;
+  const snapshot = buildComparisonSnapshot({
+    activities: [{ ...activities[0], cache: cacheId }],
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { xMode: 'time', smoothing: 0, metrics: new Set(['hr']) },
+    cacheById: new Map([['a', null]]),
+  });
+
+  assert.equal('cache' in snapshot.activities[0], false);
+});
+
 test('comparison state: snapshot carries cached activity file ids', () => {
   const cacheId = `${'a'.repeat(64)}.fit`;
   const snapshot = buildComparisonSnapshot({

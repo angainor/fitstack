@@ -133,6 +133,11 @@ four), the baseline, and the X-axis, smoothing and metric-toggle options in
 a file selected through an input. The cache is content-addressed, so the same
 activity is stored once even when several comparisons use it.
 
+Before uploading a file, the client asks
+`/api/activity-cache/lookup` whether an identical file (name, size and
+SHA-256) is already in `data/activities/`; if it is, the saved entry refers to
+that file and no cache copy is made.
+
 Loading restores the activities from that cache and applies the saved view. It
 therefore works when the originals came from a folder other than
 `data/activities/`. Comparisons created before activity caching first try
@@ -141,7 +146,8 @@ is kept pending, the missing files are named, and loading the folder applies it
 automatically. Re-saving such a comparison stores its files in the cache for
 next time. The bar is hidden when `overlay.html` is opened from disk or the API
 is unavailable; saved comparisons are not stored in browser storage. The cache
-API is `POST/GET /api/activity-cache`.
+API is `POST/GET /api/activity-cache`, plus
+`POST /api/activity-cache/lookup` for reuse checks.
 
 ## Importing activities
 

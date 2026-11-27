@@ -24,7 +24,9 @@ export function buildComparisonSnapshot({
         key: activityKey(activity),
         name: activity.name || '',
       };
-      const cache = cacheById?.get(activity.id) || activity.cache;
+      const cache = cacheById?.has(activity.id)
+        ? cacheById.get(activity.id)
+        : activity.cache;
       if (cache) entry.cache = cache;
       return entry;
     }),

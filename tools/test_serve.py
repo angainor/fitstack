@@ -1,4 +1,5 @@
 import json
+import hashlib
 import tempfile
 import threading
 import unittest
@@ -18,11 +19,14 @@ class WorkoutApiTest(unittest.TestCase):
         self.old_attachments = serve.ATTACHMENTS
         self.old_comparisons = serve.COMPARISONS
         self.old_activity_cache = serve.ACTIVITY_CACHE
+        self.old_activities = serve.ACTIVITIES
         serve.WORKOUTS = Path(self.temp.name) / "workouts"
         serve.ATTACHMENTS = serve.WORKOUTS / "attachments.json"
         serve.COMPARISONS = Path(self.temp.name) / "comparisons"
         serve.ACTIVITY_CACHE = Path(self.temp.name) / "activity-cache"
+        serve.ACTIVITIES = Path(self.temp.name) / "activities"
         serve.WORKOUTS.mkdir(parents=True, exist_ok=True)
+        serve.ACTIVITIES.mkdir(parents=True, exist_ok=True)
         self.addCleanup(self.restore_paths)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), serve.WorkoutHandler)
@@ -36,6 +40,7 @@ class WorkoutApiTest(unittest.TestCase):
         serve.ATTACHMENTS = self.old_attachments
         serve.COMPARISONS = self.old_comparisons
         serve.ACTIVITY_CACHE = self.old_activity_cache
+        serve.ACTIVITIES = self.old_activities
 
     def stop_server(self):
         self.server.shutdown()
@@ -210,6 +215,69 @@ class WorkoutApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         _, after = self.request("GET", "/api/comparisons")
         self.assertEqual(after["comparisons"], [])
+
+    def test_comparison_accepts_more_than_100_activities(self):
+        activities = [
+            {"key": f"activity-{index:03d}.fit", "name": f"Activity {index:03d}"}
+            for index in range(130)
+        ]
+        state = {
+            "version": 1,
+            "activities": activities,
+            "visible": [entry["key"] for entry in activities],
+            "compare": [entry["key"] for entry in activities[:4]],
+            "baseline": activities[0]["key"],
+            "options": {
+                "xMode": "distance",
+                "smoothing": 30,
+                "metrics": ["hr", "pace"],
+            },
+        }
+        status, saved = self.request("POST", "/api/comparisons", {
+            "name": "Large comparison",
+            "state": state,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["comparison"]["slug"], "large-comparison")
+        self.assertTrue((serve.COMPARISONS / "large-comparison.json").exists())
+
+        _, loaded = self.request("GET", "/api/comparisons/large-comparison")
+        self.assertEqual(
+            len(loaded["comparison"]["state"]["activities"]), 130,
+        )
+
+    def test_comparison_rejects_more_than_1000_activities(self):
+        activities = [
+            {"key": f"activity-{index}.fit"}
+            for index in range(serve.MAX_COMPARISON_ACTIVITIES + 1)
+        ]
+        with self.assertRaises(HTTPError) as context:
+            self.request("POST", "/api/comparisons", {
+                "name": "Too many activities",
+                "state": {"activities": activities},
+            })
+        self.assertEqual(context.exception.code, 400)
+
+    def test_activity_lookup_reuses_data_activities(self):
+        body = b"fake fit contents"
+        (serve.ACTIVITIES / "morning ride.fit").write_bytes(body)
+        digest = hashlib.sha256(body).hexdigest()
+
+        status, payload = self.request("POST", "/api/activity-cache/lookup", {
+            "files": [
+                {"name": "morning ride.fit", "size": len(body), "sha256": digest},
+                {"name": "morning ride.fit", "size": len(body), "sha256": "0" * 64},
+                {"name": "missing.fit", "size": len(body), "sha256": digest},
+            ],
+        })
+
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["files"], [
+            {"reused": True},
+            {"reused": False},
+            {"reused": False},
+        ])
+        self.assertFalse(serve.ACTIVITY_CACHE.exists())
 
     def test_activity_cache_roundtrip(self):
         body = b"fake fit contents"

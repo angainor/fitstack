@@ -37,6 +37,15 @@ export async function saveComparison(name, state) {
   return payload.comparison;
 }
 
+export async function lookupActivityFiles(files) {
+  if (!files.length) return [];
+  const payload = await request('api/activity-cache/lookup', {
+    method: 'POST',
+    body: JSON.stringify({ files }),
+  });
+  return Array.isArray(payload.files) ? payload.files : [];
+}
+
 export async function deleteComparison(slug) {
   await request(`api/comparisons/${encodeURIComponent(slug)}`, { method: 'DELETE' });
 }

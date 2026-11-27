@@ -135,13 +135,14 @@ When served by `./run.sh`, the **Saved comparison** bar is visible before any
 activity is loaded. Saving stores the activity set, eye visibility, compare
 checkboxes, baseline, X-axis mode, smoothing and metric toggles under
 `comparisons/<slug>.json`, and caches the loaded activity files under
-`data/activity-cache/`. Loading restores the activities and that view state in
-one click, even when the originals came from another folder; the browser does
-not expose absolute file paths, so the server keeps a local copy. Comparisons
-created before file caching fall back to `data/activities/` by filename, then
-to the pending “load the folder” flow; re-saving one stores its files for next
-time. The bar is hidden when `overlay.html` is opened from disk or when the
-comparison API is unavailable.
+`data/activity-cache/`. Files already in `data/activities/` with matching
+content are reused instead of copied. Loading restores the activities and that
+view state in one click, even when the originals came from another folder; the
+browser does not expose absolute file paths, so the server keeps a local copy.
+Comparisons created before file caching fall back to `data/activities/` by
+filename, then to the pending “load the folder” flow; re-saving one stores its
+files for next time. The bar is hidden when `overlay.html` is opened from disk
+or when the comparison API is unavailable.
 
 ## CLI
 

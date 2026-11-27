@@ -16,11 +16,13 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKOUTS = ROOT / "workouts"
 ATTACHMENTS = WORKOUTS / "attachments.json"
 COMPARISONS = ROOT / "comparisons"
+ACTIVITIES = ROOT / "data" / "activities"
 ACTIVITY_CACHE = ROOT / "data" / "activity-cache"
 INTERVAL_TYPES = {"warmup", "work", "recovery", "cooldown", "rest"}
 CACHE_ID_RE = re.compile(r"^[0-9a-f]{64}\.(?:fit|tcx|gpx|zip)$")
 MAX_BODY = 1_000_000
 MAX_ACTIVITY_FILE = 50 * 1024 * 1024
+MAX_COMPARISON_ACTIVITIES = 1000
 
 
 def slugify(value: str) -> str:
@@ -101,6 +103,18 @@ def write_json(path: Path, payload: object) -> None:
     temporary.replace(path)
 
 
+def activity_file_matches(name: str, size: int, digest: str) -> bool:
+    if Path(name).suffix.lower() not in {".fit", ".tcx", ".gpx", ".zip"}:
+        return False
+    candidate = ACTIVITIES / Path(name).name
+    try:
+        if candidate.stat().st_size != size:
+            return False
+        return hashlib.sha256(candidate.read_bytes()).hexdigest() == digest
+    except OSError:
+        return False
+
+
 def cache_activity_file(name: str, data: bytes) -> str:
     suffix = Path(name).suffix.lower()
     if suffix not in {".fit", ".tcx", ".gpx", ".zip"}:
@@ -168,8 +182,10 @@ def normalize_comparison(payload: object) -> dict:
     raw_activities = state.get("activities")
     if not isinstance(raw_activities, list) or not raw_activities:
         raise ValueError("Comparison needs at least one activity")
-    if len(raw_activities) > 100:
-        raise ValueError("A comparison can have at most 100 activities")
+    if len(raw_activities) > MAX_COMPARISON_ACTIVITIES:
+        raise ValueError(
+            f"A comparison can have at most {MAX_COMPARISON_ACTIVITIES} activities"
+        )
     activities = []
     for raw in raw_activities:
         if isinstance(raw, str):
@@ -338,6 +354,34 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = self.api_path()
         try:
+            if path == "/api/activity-cache/lookup":
+                payload = self.read_body()
+                if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
+                    raise ValueError("Activity lookup needs a files list")
+                files = payload["files"]
+                if len(files) > MAX_COMPARISON_ACTIVITIES:
+                    raise ValueError("Too many files to look up")
+                results = []
+                for item in files:
+                    if not isinstance(item, dict):
+                        raise ValueError("Each lookup entry must be an object")
+                    name = str(item.get("name", "")).strip()
+                    size = item.get("size")
+                    digest = str(item.get("sha256", "")).strip()
+                    if (
+                        not name
+                        or isinstance(size, bool)
+                        or not isinstance(size, int)
+                        or size < 0
+                    ):
+                        raise ValueError("Each lookup entry needs a name and size")
+                    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                        raise ValueError("Each lookup entry needs a sha256 digest")
+                    results.append({
+                        "reused": activity_file_matches(name, size, digest),
+                    })
+                self.send_json(200, {"files": results})
+                return
             if path == "/api/activity-cache":
                 length = int(self.headers.get("Content-Length", "0"))
                 if length <= 0 or length > MAX_ACTIVITY_FILE:

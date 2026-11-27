@@ -29,6 +29,7 @@ import {
   fetchActivityFile,
   fetchComparison,
   fetchComparisons,
+  lookupActivityFiles,
   saveComparison,
 } from './comparison-api.js';
 import {
@@ -2128,15 +2129,14 @@ async function readIndexMetadata(fileList) {
 }
 
 async function handleFiles(fileList) {
+  if (state.busy) {
+    toast('Still loading files…', 'warn');
+    return;
+  }
   const allFiles = [...fileList];
-  const metadata = await readIndexMetadata(allFiles);
   const files = allFiles.filter(isSupportedFile);
   if (!files.length) {
     toast('Supported formats: .fit, .tcx, .gpx and original .zip exports', 'error');
-    return;
-  }
-  if (state.busy) {
-    toast('Still loading files…', 'warn');
     return;
   }
 
@@ -2145,9 +2145,15 @@ async function handleFiles(fileList) {
   const errors = [];
 
   try {
+    setProgress(`Preparing ${files.length} file(s)…`);
+    // Let the browser paint the busy state before the first parse.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const metadata = await readIndexMetadata(allFiles);
+
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
       setProgress(`Loading ${i + 1}/${files.length} · ${file.name}`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
       try {
         const buffer = await file.arrayBuffer();
         const parsedList = await parseFileBuffer(buffer, file.name);
@@ -2176,7 +2182,6 @@ async function handleFiles(fileList) {
         console.error(`Failed to parse ${file.name}`, error);
         errors.push(`${file.name}: ${error.message}`);
       }
-      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   } finally {
     state.busy = false;
@@ -2275,6 +2280,19 @@ async function initComparisons() {
   }
 }
 
+async function sha256Hex(buffer) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return null;
+  try {
+    const digest = await subtle.digest('SHA-256', buffer);
+    return [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
+}
+
 async function saveCurrentComparison() {
   if (!comparisonApiReady) return;
   if (!state.activities.length) {
@@ -2303,9 +2321,53 @@ async function saveCurrentComparison() {
       uploads.get(raw).push(activity.id);
     }
 
+    const activityById = new Map(
+      state.activities.map((activity) => [activity.id, activity]),
+    );
+    const files = [...uploads.entries()].map(([raw, activityIds]) => ({
+      raw,
+      activityIds,
+      canReuse: activityIds.every((id) => {
+        const activity = activityById.get(id);
+        return activity && activityKey(activity) === raw.name;
+      }),
+    }));
+
+    const reusedIds = new Set();
+    const candidates = files.filter((file) => file.canReuse);
+    if (candidates.length) {
+      setProgress(`Checking ${candidates.length} activity file(s) in data/activities…`);
+      const hashed = await Promise.all(candidates.map(async (file) => ({
+        file,
+        sha256: await sha256Hex(file.raw.buffer),
+      })));
+      const reusable = hashed.filter((entry) => entry.sha256);
+      if (reusable.length) {
+        try {
+          const results = await lookupActivityFiles(reusable.map(({ file, sha256 }) => ({
+            name: file.raw.name,
+            size: file.raw.buffer.byteLength,
+            sha256,
+          })));
+          reusable.forEach(({ file }, resultIndex) => {
+            if (results[resultIndex]?.reused) {
+              for (const id of file.activityIds) reusedIds.add(id);
+            }
+          });
+        } catch (error) {
+          console.warn('Could not check data/activities for reusable files', error);
+        }
+      }
+    }
+
+    const toCache = files.filter(
+      (file) => !file.activityIds.every((id) => reusedIds.has(id)),
+    );
+    // An explicit null drops a cache id carried over from an earlier save.
+    for (const id of reusedIds) cacheById.set(id, null);
     let index = 0;
-    for (const [raw, activityIds] of uploads) {
-      setProgress(`Caching activity file ${++index}/${uploads.size} · ${raw.name}`);
+    for (const { raw, activityIds } of toCache) {
+      setProgress(`Caching activity file ${++index}/${toCache.length} · ${raw.name}`);
       try {
         const cached = await cacheActivityFile(raw.name, raw.buffer);
         for (const activityId of activityIds) cacheById.set(activityId, cached.id);
@@ -2314,6 +2376,7 @@ async function saveCurrentComparison() {
         console.warn(`Could not cache ${raw.name}`, error);
       }
     }
+    setProgress('Saving comparison…');
 
     const snapshot = buildComparisonSnapshot({
       activities: state.activities,
@@ -2334,7 +2397,10 @@ async function saveCurrentComparison() {
         'warn',
       );
     } else {
-      toast(`Saved comparison “${saved.name}”.`, 'ok');
+      const reused = reusedIds.size
+        ? ` · ${reusedIds.size} reused from data/activities`
+        : '';
+      toast(`Saved comparison “${saved.name}”${reused}.`, 'ok');
     }
   } catch (error) {
     toast(error.message || 'Could not save comparison', 'error');
