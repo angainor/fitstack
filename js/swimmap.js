@@ -9,6 +9,8 @@ export function buildSwimMap({
   dark = false,
   colors,
   mapId = 'swim-map',
+  subtitle = 'Real elapsed time; the longest open-water swim sets the slider. A shorter swim stays at its finish.',
+  longestLabel = 'longest swim',
 } = {}) {
   const items = [];
   for (const [index, swim] of swims.entries()) {
@@ -39,12 +41,11 @@ export function buildSwimMap({
 
   const section = `<section class="panel">
     <h2>Route playback</h2>
-    <p class="sub">Real elapsed time; the longest open-water swim sets the slider.
-      A shorter swim stays at its finish.</p>
+    <p class="sub">${escapeHtml(subtitle)}</p>
     <div id="${escapeHtml(mapId)}" class="swim-map"></div>
     <div class="swim-playback">
       <div class="swim-playback-head"><strong id="playback-time">0:00</strong>
-        <span class="muted">longest swim ${escapeHtml(fmtDuration(maxTime))}</span></div>
+        <span class="muted">${escapeHtml(longestLabel)} ${escapeHtml(fmtDuration(maxTime))}</span></div>
       <input id="time-slider" type="range" min="0" max="${sliderMax}"
         step="1" value="0" aria-label="Real elapsed time">
       <div class="swim-readouts">${readouts}</div>

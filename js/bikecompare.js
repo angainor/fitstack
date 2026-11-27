@@ -11,6 +11,7 @@ import {
   fmtElevation,
   fmtHr,
   fmtPower,
+  fmtSpeed,
 } from './format.js';
 import {
   buildFocusPlots,
@@ -81,6 +82,7 @@ export function buildBikeCompareHtml(activities, {
     ['cum', 'Cum. dist'],
     ['type', 'Type'],
     ['time', 'Time'],
+    ['speed', 'Speed'],
     ['power', 'Power'],
     ['hr', 'HR'],
     ['cadence', 'Cadence'],
@@ -125,6 +127,9 @@ export function buildBikeCompareHtml(activities, {
         .join('');
     }
     const cumulativeText = Number.isFinite(cumulative) ? fmtDistance(cumulative) : '—';
+    const speed = Number.isFinite(lap.distance) && lap.distance > 0
+      && Number.isFinite(lap.timer) && lap.timer > 0
+      ? lap.distance / lap.timer : null;
     return `<td data-col="cum" data-lap-type="${lap.type}">
         <span class="lap-value">${escapeHtml(cumulativeText)}</span><span class="lap-off">—</span></td>
       <td data-col="type" data-lap-type="${lap.type}" data-bike="${bikeIndex}"
@@ -135,6 +140,7 @@ export function buildBikeCompareHtml(activities, {
         data-cadence="${Number.isFinite(lap.cadence) ? lap.cadence : ''}">
         <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>
       <td data-col="time" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtDuration(lap.timer))}</span><span class="lap-off">—</span></td>
+      <td data-col="speed" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtSpeed(speed))}</span><span class="lap-off">—</span></td>
       <td data-col="power" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtPower(lap.power))}</span><span class="lap-off">—</span></td>
       <td data-col="hr" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtHr(lap.hr))}</span><span class="lap-off">—</span></td>
       <td data-col="cadence" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtCadence(lap.cadence))}</span><span class="lap-off">—</span></td>`;
@@ -192,11 +198,14 @@ export function buildBikeCompareHtml(activities, {
   };
   const summaryCells = bikes.map((bike, bikeIndex) => {
     const summary = summarizeBike(bike);
+    const summarySpeed = summary.distance > 0 && summary.timer > 0
+      ? summary.distance / summary.timer : null;
     return `<td data-col="cum" data-sum-bike="${bikeIndex}" data-sum-metric="distance">${summary.distance !== null
       ? escapeHtml(fmtDistance(summary.distance)) : '—'}</td>
       <td class="muted" data-col="type">Avg</td>
       <td data-col="time" data-sum-bike="${bikeIndex}" data-sum-metric="time">${summary.timer > 0
         ? escapeHtml(fmtDuration(summary.timer)) : '—'}</td>
+      <td data-col="speed" data-sum-bike="${bikeIndex}" data-sum-metric="speed">${escapeHtml(fmtSpeed(summarySpeed))}</td>
       <td data-col="power" data-sum-bike="${bikeIndex}" data-sum-metric="power">${escapeHtml(fmtPower(summary.power))}</td>
       <td data-col="hr" data-sum-bike="${bikeIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(summary.hr))}</td>
       <td data-col="cadence" data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${escapeHtml(fmtCadence(summary.cadence))}</td>`;
@@ -206,11 +215,14 @@ export function buildBikeCompareHtml(activities, {
     ${summaryCells}
   </tr>`;
   const intervalHeaders = bikes.map((bike) => (
-    `<th colspan="6" style="color:${bike.color}">${escapeHtml(bike.activity.name)}</th>`
+    `<th colspan="${intervalColumns.length}" class="bike-group-title"`
+    + ` data-group-columns="${intervalColumns.map(([key]) => key).join(',')}"`
+    + ` style="color:${bike.color}">${escapeHtml(bike.activity.name)}</th>`
   )).join('');
   const intervalSubHeaders = bikes.map(() => (
     '<th data-col="cum">Cum. dist</th><th data-col="type">Type</th>'
-    + '<th data-col="time">Time</th><th data-col="power">Power</th>'
+    + '<th data-col="time">Time</th><th data-col="speed">Speed</th>'
+    + '<th data-col="power">Power</th>'
     + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
   )).join('');
   const intervalLabel = (bike) => {
@@ -238,6 +250,8 @@ export function buildBikeCompareHtml(activities, {
       <dl>
         <div><dt>Distance</dt><dd>${escapeHtml(fmtDistance(stats.distance))}</dd></div>
         <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(bike.duration))}</dd></div>
+        <div><dt>Avg speed</dt><dd>${escapeHtml(fmtSpeed(stats.avgSpeed))}</dd></div>
+        <div><dt>Max speed</dt><dd>${escapeHtml(fmtSpeed(stats.maxSpeed))}</dd></div>
         <div><dt>Avg power</dt><dd>${escapeHtml(fmtPower(stats.avgPower))}</dd></div>
         <div><dt>NP</dt><dd>${escapeHtml(fmtPower(stats.normalizedPower))}</dd></div>
         <div><dt>Avg HR</dt><dd>${escapeHtml(fmtHr(stats.avgHr))}</dd></div>
@@ -450,6 +464,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .interval-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
   letter-spacing:.05em; }
 .interval-table .lap-num { font-weight:600; }
+.interval-table thead .bike-group-title { text-align:center; font-weight:650; }
 .interval-table .summary-row td, .interval-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
   border-top: 1px solid ${colors.border};
@@ -544,6 +559,9 @@ ${mapScript}
     );
     if (cell) cell.textContent = text;
   };
+  const fmtSpeed = (mps) => (
+    Number.isFinite(mps) ? (mps * 3.6).toFixed(1) + ' km/h' : '—'
+  );
   const updateBikeSummary = (hidden) => {
     const bikeIndexes = [...new Set(
       [...document.querySelectorAll('.summary-row [data-sum-bike]')]
@@ -589,13 +607,15 @@ ${mapScript}
         }
       }
       if (!visible) {
-        for (const metric of ['distance', 'time', 'power', 'hr', 'cadence']) {
+        for (const metric of ['distance', 'time', 'speed', 'power', 'hr', 'cadence']) {
           setBikeSummary(bike, metric, '—');
         }
         continue;
       }
       setBikeSummary(bike, 'distance', distanceSeen ? fmtDistance(distance) : '—');
       setBikeSummary(bike, 'time', fmtDuration(timer));
+      setBikeSummary(bike, 'speed', distance > 0 && timer > 0
+        ? fmtSpeed(distance / timer) : '—');
       setBikeSummary(bike, 'power', powerTime > 0
         ? Math.round(powerSum / powerTime) + ' W' : '—');
       setBikeSummary(bike, 'hr', hrTime > 0
@@ -629,6 +649,10 @@ ${mapScript}
       .map((input) => input.dataset.columnFilter));
     for (const cell of document.querySelectorAll('[data-col]')) {
       cell.hidden = hidden.has(cell.dataset.col);
+    }
+    for (const header of document.querySelectorAll('.bike-group-title')) {
+      const keys = (header.dataset.groupColumns || '').split(',').filter(Boolean);
+      header.colSpan = Math.max(1, keys.filter((key) => !hidden.has(key)).length);
     }
   };
   columnFilters.forEach((input) => input.addEventListener('change', applyColumns));

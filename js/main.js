@@ -7,6 +7,7 @@ import { makeDemoActivities } from './demo.js';
 import { OverlayChart, METRICS } from './chart.js';
 import { buildSwimGroups, buildSwimIntervals, buildSwimSummary, isSwimActivity, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } from './swim.js';
 import { buildRunCompareHtml } from './runcompare.js';
+import { buildActivityCompareHtml } from './activitycompare.js';
 import { buildSwimFocusHtml, SWIM_TYPE_COLORS } from './swimcompare.js';
 import { buildSwimMap } from './swimmap.js';
 import { buildSwimWorkoutIntervals } from './workout-intervals.js';
@@ -607,9 +608,19 @@ function getCompareActivities() {
     .filter(Boolean);
 }
 
+function isRunFocusActivity(activity) {
+  return isRunLike(activity.sport) && !/walk|hike/i.test(activity.sport || '');
+}
+
+function isGenericFocusActivity(activity) {
+  return !isBikeActivity(activity)
+    && activity.sport !== 'swimming'
+    && !/run/i.test(activity.sport || '');
+}
+
 function compareMode(selected) {
   if (selected.length >= 1 && selected.length <= 4
-    && selected.every((activity) => isRunLike(activity.sport))) {
+    && selected.every((activity) => isRunFocusActivity(activity))) {
     return 'runs';
   }
   if (selected.length >= 1 && selected.length <= 4
@@ -619,6 +630,10 @@ function compareMode(selected) {
   if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isBikeActivity(activity))) {
     return 'bikes';
+  }
+  if (selected.length >= 1 && selected.length <= 4
+    && selected.every((activity) => isGenericFocusActivity(activity))) {
+    return 'activities';
   }
   return null;
 }
@@ -636,14 +651,16 @@ function syncCompareButton() {
       els.compareSelected.textContent = `Compare ${selected.length} swims`;
     } else if (mode === 'bikes') {
       els.compareSelected.textContent = `Compare ${selected.length} bikes`;
+    } else if (mode === 'activities') {
+      els.compareSelected.textContent = `Compare ${selected.length} activities`;
     } else {
       els.compareSelected.textContent = 'Compare selected';
     }
   }
   if (els.compareSelection) {
     els.compareSelection.textContent = selected.length
-      ? `${selected.length} selected · 1–4 runs, swims or bikes`
-      : 'Select 1–4 runs, swims or bikes';
+      ? `${selected.length} selected · 1–4 activities`
+      : 'Select 1–4 activities';
   }
   const showStroke = mode === 'swims';
   if (els.compareStrokeWrap) els.compareStrokeWrap.hidden = !showStroke;
@@ -659,8 +676,10 @@ function openSelectedCompare() {
     openSwimCompare();
   } else if (mode === 'bikes') {
     openBikeCompare();
+  } else if (mode === 'activities') {
+    openActivityCompare();
   } else {
-    toast('Select 1–4 runs, swims or bikes', 'warn');
+    toast('Select 1–4 activities', 'warn');
   }
 }
 
@@ -758,7 +777,8 @@ function updateStats() {
       : stats.distance;
     const comparable = isRunLike(activity.sport)
       || activity.sport === 'swimming'
-      || isBikeActivity(activity);
+      || isBikeActivity(activity)
+      || isGenericFocusActivity(activity);
     const compareChecked = state.compareSelection.has(activity.id);
     const compareControl = comparable
       ? `<input type="checkbox" class="row-compare" data-compare-id="${activity.id}"
@@ -1150,6 +1170,49 @@ async function openBikeCompare() {
   );
   win.document.close();
   await renderBikeCompareWindow();
+}
+
+let activityCompareState = null;
+
+async function renderActivityCompareWindow() {
+  const context = activityCompareState;
+  if (!context || context.win.closed) return;
+  const selected = context.ids
+    .map((id) => state.activities.find((activity) => activity.id === id))
+    .filter(Boolean);
+  if (!selected.length) return;
+
+  const win = context.win;
+  win.document.open();
+  win.document.write(buildActivityCompareHtml(selected, {
+    dark: currentTheme() === 'dark',
+    palette: activeFocusPalette(),
+  }));
+  win.document.close();
+}
+
+async function openActivityCompare() {
+  let selected = getCompareActivities();
+  if (compareMode(selected) !== 'activities') {
+    toast('Choose 1–4 activities to compare', 'warn');
+    return;
+  }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
+
+  const win = window.open('', '_blank', 'width=1500,height=950');
+  if (!win) {
+    toast('Allow pop-ups to open the activity window', 'error');
+    return;
+  }
+  activityCompareState = { ids: selected.map((activity) => activity.id), win };
+  win.document.write(
+    '<!doctype html><title>Activity focus</title>'
+    + '<p style="font-family: sans-serif; padding: 24px">Loading activity…</p>',
+  );
+  win.document.close();
+  await renderActivityCompareWindow();
+  win.focus();
 }
 
 async function applyWorkoutTemplate(activityKey, slug, kind = 'bike') {

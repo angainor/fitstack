@@ -958,6 +958,10 @@ export function focusPlotScript() {
   ] : sport === 'swim' ? [
     ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
     ['hr', 'Avg HR'], ['cadence', 'Cadence'],
+  ] : sport === 'activity' ? [
+    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
+    ['pace', 'Pace'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
+    ['cadence', 'Cadence'],
   ] : [
     ['distance', 'Distance'], ['time', 'Time'], ['hr', 'Avg HR'],
   ];
