@@ -1396,25 +1396,40 @@ function buildSwimCompareHtml(
   }).join('');
 
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
+  const intervalColumns = [
+    ['type', 'Type'],
+    ['dist', 'Dist'],
+    ['time', 'Time'],
+    ['pace', 'Pace'],
+    ['strokes', 'Strokes'],
+    ['swolf', 'SWOLF'],
+    ['hr', 'HR'],
+    ['cadence', 'Cadence'],
+  ];
+  const columnFilters = intervalColumns.map(([key, label]) => (
+    `<label class="column-filter"><input type="checkbox" data-column-filter="${key}" checked> ${label}</label>`
+  )).join('');
+
   const intervalTable = (activity, intervals, summary) => {
     if (!intervals.length) return '<p class="muted">No lap data.</p>';
     const summaryRow = `<tr class="summary-row">
       <td class="num">—</td>
-      <td class="type-cell">Summary</td>
-      <td class="num" data-sum-metric="dist">${Number.isFinite(summary.distance) ? `${Math.round(summary.distance)} m` : '—'}</td>
-      <td class="num" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
-      <td class="num" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
-      <td class="num" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
+      <td class="type-cell" data-col="type">Summary</td>
+      <td class="num" data-col="dist" data-sum-metric="dist">${Number.isFinite(summary.distance) ? `${Math.round(summary.distance)} m` : '—'}</td>
+      <td class="num" data-col="time" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td class="num" data-col="pace" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
+      <td class="num" data-col="strokes" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
         ? Math.round(summary.totalStrokes).toLocaleString() : '—'}</td>
-      <td class="num" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
-      <td class="num" data-sum-metric="hr">${Number.isFinite(activity.stats?.avgHr)
+      <td class="num" data-col="swolf" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
+      <td class="num" data-col="hr" data-sum-metric="hr">${Number.isFinite(activity.stats?.avgHr)
         ? Math.round(activity.stats.avgHr) : '—'}</td>
-      <td class="num" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
+      <td class="num" data-col="cadence" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
         ? Math.round(summary.avgCadence) : '—'}</td>
     </tr>`;
     return `<table class="intervals selectable">
-      <thead><tr><th>#</th><th>Type</th><th>Dist.</th><th>Time</th>
-        <th>Pace</th><th>Strokes</th><th>SWOLF</th><th>HR</th><th>Cadence</th>
+      <thead><tr><th>#</th><th data-col="type">Type</th><th data-col="dist">Dist.</th><th data-col="time">Time</th>
+        <th data-col="pace">Pace</th><th data-col="strokes">Strokes</th><th data-col="swolf">SWOLF</th>
+        <th data-col="hr">HR</th><th data-col="cadence">Cadence</th>
       </tr></thead>
       <tbody>${intervals.map((interval) => {
         const distance = Number.isFinite(interval.distance) && interval.distance > 0
@@ -1441,14 +1456,14 @@ function buildSwimCompareHtml(
           data-strokes="${dataNumber(interval.strokes)}"
           data-active-lengths="${dataNumber(interval.activeLengths)}">
           <td class="num">${interval.index}</td>
-          <td class="type-cell"><span class="type-badge type-${interval.type}">${escapeHtml(interval.typeLabel)}</span>${stroke}</td>
-          <td class="num">${escapeHtml(distance)}</td>
-          <td class="num">${escapeHtml(fmtDuration(interval.timer))}</td>
-          <td class="num">${escapeHtml(fmtSwimPace(interval.pace))}</td>
-          <td class="num">${strokes}</td>
-          <td class="num">${swolf}</td>
-          <td class="num">${hr}</td>
-          <td class="num">${cadence}</td>
+          <td class="type-cell" data-col="type"><span class="type-badge type-${interval.type}">${escapeHtml(interval.typeLabel)}</span>${stroke}</td>
+          <td class="num" data-col="dist">${escapeHtml(distance)}</td>
+          <td class="num" data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
+          <td class="num" data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
+          <td class="num" data-col="strokes">${strokes}</td>
+          <td class="num" data-col="swolf">${swolf}</td>
+          <td class="num" data-col="hr">${hr}</td>
+          <td class="num" data-col="cadence">${cadence}</td>
         </tr>`;
       }).join('')}${summaryRow}</tbody></table>`;
   };
@@ -1459,8 +1474,13 @@ function buildSwimCompareHtml(
         <p class="sub">Every lap, including rest and drill. Warmup/cooldown
           are shown when FIT lap intensity records them.</p>
       </div>
-      <div class="interval-filters" aria-label="Interval type filters">
-        <span class="filter-label">Show</span>${intervalFilters}
+      <div class="interval-controls">
+        <div class="column-filters" aria-label="Column filters">
+          <span class="filter-label">Columns</span>${columnFilters}
+        </div>
+        <div class="interval-filters" aria-label="Interval type filters">
+          <span class="filter-label">Show</span>${intervalFilters}
+        </div>
       </div>
     </div>
     <div class="interval-grid">
@@ -1573,6 +1593,12 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   gap:12px; flex-wrap:wrap; }
 .interval-head h2 { margin:0 0 2px; }
 .interval-head .sub { margin:0; max-width:560px; }
+.interval-controls { display:flex; align-items:flex-start; justify-content:flex-end;
+  gap:8px 18px; flex-wrap:wrap; }
+.column-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
+  color:${colors.muted}; font-size:10px; }
+.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.column-filter input { margin:0; accent-color:${colors.text}; }
 .interval-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
   color:${colors.muted}; font-size:10px; }
 .filter-label { text-transform:uppercase; letter-spacing:.06em; font-size:9px; }
@@ -1762,6 +1788,19 @@ ${bars ? `<p class="sub">Longer bar = faster. Labels show median pace per 100 m.
   };
   filters.forEach((input) => input.addEventListener('change', apply));
   apply();
+
+  const columnFilters = [...document.querySelectorAll('[data-column-filter]')];
+  const applyColumns = () => {
+    const hidden = new Set(columnFilters
+      .filter((input) => !input.checked)
+      .map((input) => input.dataset.columnFilter));
+    for (const cell of document.querySelectorAll('[data-col]')) {
+      cell.hidden = hidden.has(cell.dataset.col);
+    }
+  };
+  columnFilters.forEach((input) => input.addEventListener('change', applyColumns));
+  applyColumns();
+
   document.querySelectorAll('table.selectable tbody tr').forEach((row) => {
     row.addEventListener('click', (event) => {
       if (row.classList.contains('summary-row')) return;
