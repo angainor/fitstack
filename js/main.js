@@ -157,7 +157,6 @@ const els = {
   powerMax: document.querySelector('#power-max'),
   filterCount: document.querySelector('#filter-count'),
   hideAll: document.querySelector('#hide-all'),
-  baselineName: document.querySelector('#baseline-name'),
   chartSubtitle: document.querySelector('#chart-subtitle'),
   swimSection: document.querySelector('#swim-section'),
   swimHead: document.querySelector('#swim-head'),
@@ -731,7 +730,6 @@ function updateStats() {
   renderStatsHead(columns, schema);
 
   els.filterCount.textContent = `${filtered.length} of ${state.activities.length}`;
-  els.baselineName.textContent = baseline.name;
   syncCompareButton();
 
   if (!filtered.length) {
