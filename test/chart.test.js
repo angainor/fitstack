@@ -71,6 +71,24 @@ test('chart: pace y-axis puts faster pace at the top', () => {
   assert.equal(speed(360), 10);
 });
 
+test('chart: swim-only visible set uses pace per 100 m', () => {
+  const chart = Object.create(OverlayChart.prototype);
+  chart.paceKind = 'speed';
+  chart.paceMode = false;
+  chart.speedUnit = 'km/h';
+  chart._cache = new Map();
+  chart._dtCache = new Map();
+  chart._panels = new Map();
+
+  chart._syncSpeedMode([{ sport: 'swimming' }]);
+  assert.equal(chart.paceMode, true);
+  assert.equal(chart.speedUnit, '/100 m');
+
+  chart._syncSpeedMode([{ sport: 'cycling' }]);
+  assert.equal(chart.paceMode, false);
+  assert.equal(chart.speedUnit, 'km/h');
+});
+
 test('chart: running cadence is doubled for the plot, cycling cadence is not', () => {
   const chart = Object.create(OverlayChart.prototype);
   chart.options = { smoothing: 0 };

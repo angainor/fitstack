@@ -745,6 +745,21 @@ button {
   box-shadow: 0 0 0 3px rgba(77, 171, 247, 0.12);
 }
 
+.filter-type {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.filter-select {
+  width: 132px;
+  padding: 6px 26px 6px 8px;
+  font-size: 11px;
+}
+
 .range-filter {
   display: flex;
   align-items: center;
@@ -2342,6 +2357,13 @@ body.is-workouts-open {
               <input id="activity-filter" class="filter-input" type="search"
                 placeholder="Filter by activity name…" aria-label="Filter activities by name"
                 autocomplete="off" spellcheck="false">
+              <label class="filter-type" for="filter-sport">
+                <span class="range-label">Type</span>
+                <select id="filter-sport" class="select filter-select"
+                  aria-label="Filter activities by type">
+                  <option value="">All types</option>
+                </select>
+              </label>
               <div class="range-filter" role="group" aria-label="Distance range in kilometres">
                 <span class="range-label">Distance <span>km</span></span>
                 <input id="distance-min" class="filter-number" type="number" min="0" step="0.1"
@@ -5322,6 +5344,17 @@ const PACE_VIEW = {
     Number.isFinite(sample.speed) && sample.speed > 0.1 ? 1000 / sample.speed : null
   ),
 };
+const SWIM_PACE_VIEW = {
+  label: 'Pace',
+  short: 'PACE',
+  unit: '/100 m',
+  minZero: false,
+  pace: true,
+  defaultMax: DEFAULT_PACE_MAX,
+  value: (sample) => (
+    Number.isFinite(sample.speed) && sample.speed > 0.05 ? 100 / sample.speed : null
+  ),
+};
 Object.assign(speedMetric, SPEED_VIEW);
 
 function themeColors() {
@@ -5423,6 +5456,8 @@ class OverlayChart {
       metrics: new Set(METRICS.map((metric) => metric.key)),
     };
     this.paceMode = false;
+    this.paceKind = 'speed';
+    this.speedUnit = SPEED_VIEW.unit;
     this.cadenceUnit = 'rpm';
     this.yLimits = new Map();
     this.view = null;
@@ -5539,12 +5574,21 @@ class OverlayChart {
   }
 
   _syncSpeedMode(visible) {
-    const pace = visible.length > 0 && visible.every(
-      (activity) => isRunLike(activity.sport),
-    );
-    if (pace === this.paceMode) return;
-    this.paceMode = pace;
-    Object.assign(speedMetric, pace ? PACE_VIEW : SPEED_VIEW);
+    let paceKind = 'speed';
+    if (visible.length > 0 && visible.every((activity) => isRunLike(activity.sport))) {
+      paceKind = 'run';
+    } else if (visible.length > 0
+      && visible.every((activity) => activity.sport === 'swimming')) {
+      paceKind = 'swim';
+    }
+    if (paceKind === this.paceKind) return;
+    this.paceKind = paceKind;
+    this.paceMode = paceKind !== 'speed';
+    const view = paceKind === 'run'
+      ? PACE_VIEW
+      : (paceKind === 'swim' ? SWIM_PACE_VIEW : SPEED_VIEW);
+    this.speedUnit = view.unit;
+    Object.assign(speedMetric, view);
     this._cache.clear();
     this._dtCache.clear();
 
@@ -5578,7 +5622,9 @@ class OverlayChart {
   }
 
   _axisKey(metric) {
-    if (metric.key === 'speed') return metric.pace ? 'speed:pace' : 'speed:speed';
+    if (metric.key === 'speed') {
+      return metric.pace ? `speed:pace:${this.speedUnit}` : 'speed:speed';
+    }
     if (metric.key === 'cadence') {
       if (this.cadenceUnit === 'spm') return 'cadence:spm';
       if (this.cadenceUnit === 'rpm') return 'cadence:rpm';
@@ -11496,6 +11542,31 @@ function resolveComparisonSnapshot(snapshot, activities) {
 
 return { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot };
 })();
+const __mod_js_activity_type_js = (() => {
+function isOpenWaterActivity(activity) {
+  if (activity?.sport !== 'swimming') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  if (Number(subSport) === 18) return true;
+  return Boolean(
+    activity.summary?.swimSummary?.isOpenWater
+    || activity.swimSummary?.isOpenWater,
+  );
+}
+
+function activityTypeKey(activity) {
+  return isOpenWaterActivity(activity)
+    ? 'swimming:open-water'
+    : (activity?.sport || 'unknown');
+}
+
+function activityTypeLabel(activity) {
+  if (isOpenWaterActivity(activity)) return 'Open water swimming';
+  return activity?.sportLabel || activity?.sport || 'Unknown';
+}
+
+return { isOpenWaterActivity, activityTypeKey, activityTypeLabel };
+})();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
 const { normalizeActivity, isRunLike } = __mod_js_model_js;
@@ -11516,9 +11587,11 @@ const { initWorkoutEditor } = __mod_js_workout_editor_js;
 const { cacheActivityFile, deleteComparison, fetchActivityFile, fetchComparison, fetchComparisons, lookupActivityFiles, saveComparison } = __mod_js_comparison_api_js;
 const { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot } = __mod_js_comparison_state_js;
 const { activityFromSummary, buildActivitySummary } = __mod_js_activity_summary_js;
+const { activityTypeKey, activityTypeLabel } = __mod_js_activity_type_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
 
 
 
@@ -11606,6 +11679,7 @@ const state = {
   visible: new Set(),
   baselineId: null,
   filter: '',
+  sportFilter: '',
   distanceMin: null,
   distanceMax: null,
   powerMin: null,
@@ -11637,6 +11711,7 @@ const els = {
   comparisonLoad: document.querySelector('#comparison-load'),
   comparisonDelete: document.querySelector('#comparison-delete'),
   activityFilter: document.querySelector('#activity-filter'),
+  sportFilter: document.querySelector('#filter-sport'),
   distanceMin: document.querySelector('#distance-min'),
   distanceMax: document.querySelector('#distance-max'),
   powerMin: document.querySelector('#power-min'),
@@ -11822,6 +11897,7 @@ function deltaCell(value, baselineValue, isBaseline) {
 
 function hasActiveFilters() {
   return Boolean(state.filter.trim())
+    || Boolean(state.sportFilter)
     || state.distanceMin !== null
     || state.distanceMax !== null
     || state.powerMin !== null
@@ -11844,14 +11920,38 @@ function readRangeFilters() {
 
 function resetFilters() {
   state.filter = '';
+  state.sportFilter = '';
   state.distanceMin = null;
   state.distanceMax = null;
   state.powerMin = null;
   state.powerMax = null;
   if (els.activityFilter) els.activityFilter.value = '';
+  if (els.sportFilter) els.sportFilter.value = '';
   for (const input of [els.distanceMin, els.distanceMax, els.powerMin, els.powerMax]) {
     if (input) input.value = '';
   }
+}
+
+function updateSportFilterOptions() {
+  if (!els.sportFilter) return;
+  const sports = new Map();
+  for (const activity of state.activities) {
+    const type = activityTypeKey(activity);
+    if (!sports.has(type)) {
+      sports.set(type, activityTypeLabel(activity));
+    }
+  }
+  const entries = [...sports.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: 'base' }));
+  els.sportFilter.innerHTML = '<option value="">All types</option>'
+    + entries.map(([sport, label]) => (
+      `<option value="${escapeHtml(sport)}">${escapeHtml(label)}</option>`
+    )).join('');
+  if (state.sportFilter && !sports.has(state.sportFilter)) {
+    state.sportFilter = '';
+  }
+  els.sportFilter.value = state.sportFilter;
+  els.sportFilter.disabled = entries.length === 0;
 }
 
 function activityDistance(activity) {
@@ -11875,6 +11975,9 @@ function filteredActivities() {
 
   return state.activities
     .filter((activity) => {
+      if (state.sportFilter && activityTypeKey(activity) !== state.sportFilter) {
+        return false;
+      }
       if (query && !activity.name.toLowerCase().includes(query)) return false;
 
       if (distanceMin !== null || distanceMax !== null) {
@@ -12169,18 +12272,26 @@ function updateStats() {
   syncCompareButton();
 
   if (!filtered.length) {
-    const rangeParts = [];
-    if (state.distanceMin !== null || state.distanceMax !== null) rangeParts.push('distance');
-    if (state.powerMin !== null || state.powerMax !== null) rangeParts.push('power');
+    const filterParts = [];
+    if (state.sportFilter) {
+      const label = els.sportFilter?.selectedOptions?.[0]?.textContent
+        || state.sportFilter;
+      filterParts.push(`type “${label}”`);
+    }
+    if (state.distanceMin !== null || state.distanceMax !== null) {
+      filterParts.push('the distance filter');
+    }
+    if (state.powerMin !== null || state.powerMax !== null) {
+      filterParts.push('the power filter');
+    }
     let message;
-    if (query && rangeParts.length) {
-      message = `No activities match “${escapeHtml(query)}” with the `
-        + `${rangeParts.join(' and ')} filter${rangeParts.length === 1 ? '' : 's'}.`;
+    if (query && filterParts.length) {
+      message = `No activities match “${escapeHtml(query)}” with `
+        + `${filterParts.join(' and ')}.`;
     } else if (query) {
       message = `No activities match “${escapeHtml(query)}”.`;
     } else {
-      message = `No activities match the ${rangeParts.join(' and ')} `
-        + `filter${rangeParts.length === 1 ? '' : 's'}.`;
+      message = `No activities match ${filterParts.join(' and ')}.`;
     }
     els.statsBody.innerHTML = `<tr class="no-matches"><td colspan="${columns.length}">`
       + `${message}</td></tr>`;
@@ -12227,7 +12338,7 @@ function updateStats() {
                 aria-label="Remove ${escapeHtml(activity.name)}"
                 title="Remove ${escapeHtml(activity.name)}">×</button>
             </span>
-            <span class="stat-sport">${escapeHtml(activity.sportLabel)}
+            <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))}
               ${isBaseline ? '<span class="baseline-tag">baseline</span>' : ''}
               ${hidden ? '<span class="hidden-tag">hidden</span>' : ''}
             </span>
@@ -12309,7 +12420,10 @@ function syncSpeedMetricLabel() {
   if (!input) return;
   const spans = input.closest('.metric-toggle')?.querySelectorAll('span');
   if (spans?.[0]) spans[0].textContent = chart.paceMode ? 'Pace' : 'Speed';
-  if (spans?.[1]) spans[1].textContent = chart.paceMode ? '/km' : 'km/h';
+  if (spans?.[1]) {
+    spans[1].textContent = chart.speedUnit
+      || (chart.paceMode ? '/km' : 'km/h');
+  }
 }
 
 function syncCadenceMetricLabel() {
@@ -13528,6 +13642,7 @@ function updateEmptyState() {
 }
 
 function refresh({ resetChart = false } = {}) {
+  updateSportFilterOptions();
   updateMetricAvailability();
   updateStats();
   updateEmptyState();
@@ -14311,6 +14426,14 @@ function bindEvents() {
       updateSwim();
     updateRun();
     }
+  });
+
+  els.sportFilter?.addEventListener('change', () => {
+    state.sportFilter = els.sportFilter.value;
+    updateStats();
+    applyChartVisibility({ resetView: true });
+    updateSwim();
+    updateRun();
   });
 
   const rangeFilterInputs = [

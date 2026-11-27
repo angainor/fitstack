@@ -68,6 +68,17 @@ const PACE_VIEW = {
     Number.isFinite(sample.speed) && sample.speed > 0.1 ? 1000 / sample.speed : null
   ),
 };
+const SWIM_PACE_VIEW = {
+  label: 'Pace',
+  short: 'PACE',
+  unit: '/100 m',
+  minZero: false,
+  pace: true,
+  defaultMax: DEFAULT_PACE_MAX,
+  value: (sample) => (
+    Number.isFinite(sample.speed) && sample.speed > 0.05 ? 100 / sample.speed : null
+  ),
+};
 Object.assign(speedMetric, SPEED_VIEW);
 
 function themeColors() {
@@ -169,6 +180,8 @@ export class OverlayChart {
       metrics: new Set(METRICS.map((metric) => metric.key)),
     };
     this.paceMode = false;
+    this.paceKind = 'speed';
+    this.speedUnit = SPEED_VIEW.unit;
     this.cadenceUnit = 'rpm';
     this.yLimits = new Map();
     this.view = null;
@@ -285,12 +298,21 @@ export class OverlayChart {
   }
 
   _syncSpeedMode(visible) {
-    const pace = visible.length > 0 && visible.every(
-      (activity) => isRunLike(activity.sport),
-    );
-    if (pace === this.paceMode) return;
-    this.paceMode = pace;
-    Object.assign(speedMetric, pace ? PACE_VIEW : SPEED_VIEW);
+    let paceKind = 'speed';
+    if (visible.length > 0 && visible.every((activity) => isRunLike(activity.sport))) {
+      paceKind = 'run';
+    } else if (visible.length > 0
+      && visible.every((activity) => activity.sport === 'swimming')) {
+      paceKind = 'swim';
+    }
+    if (paceKind === this.paceKind) return;
+    this.paceKind = paceKind;
+    this.paceMode = paceKind !== 'speed';
+    const view = paceKind === 'run'
+      ? PACE_VIEW
+      : (paceKind === 'swim' ? SWIM_PACE_VIEW : SPEED_VIEW);
+    this.speedUnit = view.unit;
+    Object.assign(speedMetric, view);
     this._cache.clear();
     this._dtCache.clear();
 
@@ -324,7 +346,9 @@ export class OverlayChart {
   }
 
   _axisKey(metric) {
-    if (metric.key === 'speed') return metric.pace ? 'speed:pace' : 'speed:speed';
+    if (metric.key === 'speed') {
+      return metric.pace ? `speed:pace:${this.speedUnit}` : 'speed:speed';
+    }
     if (metric.key === 'cadence') {
       if (this.cadenceUnit === 'spm') return 'cadence:spm';
       if (this.cadenceUnit === 'rpm') return 'cadence:rpm';

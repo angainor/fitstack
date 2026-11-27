@@ -720,6 +720,21 @@ button {
   box-shadow: 0 0 0 3px rgba(77, 171, 247, 0.12);
 }
 
+.filter-type {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.filter-select {
+  width: 132px;
+  padding: 6px 26px 6px 8px;
+  font-size: 11px;
+}
+
 .range-filter {
   display: flex;
   align-items: center;

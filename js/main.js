@@ -38,6 +38,7 @@ import {
   resolveComparisonSnapshot,
 } from './comparison-state.js';
 import { activityFromSummary, buildActivitySummary } from './activity-summary.js';
+import { activityTypeKey, activityTypeLabel } from './activity-type.js';
 import { activityDuration, buildRunLaps, buildRunRoute } from './run.js';
 import {
   fmtDuration,
@@ -116,6 +117,7 @@ const state = {
   visible: new Set(),
   baselineId: null,
   filter: '',
+  sportFilter: '',
   distanceMin: null,
   distanceMax: null,
   powerMin: null,
@@ -147,6 +149,7 @@ const els = {
   comparisonLoad: document.querySelector('#comparison-load'),
   comparisonDelete: document.querySelector('#comparison-delete'),
   activityFilter: document.querySelector('#activity-filter'),
+  sportFilter: document.querySelector('#filter-sport'),
   distanceMin: document.querySelector('#distance-min'),
   distanceMax: document.querySelector('#distance-max'),
   powerMin: document.querySelector('#power-min'),
@@ -332,6 +335,7 @@ function deltaCell(value, baselineValue, isBaseline) {
 
 function hasActiveFilters() {
   return Boolean(state.filter.trim())
+    || Boolean(state.sportFilter)
     || state.distanceMin !== null
     || state.distanceMax !== null
     || state.powerMin !== null
@@ -354,14 +358,38 @@ function readRangeFilters() {
 
 function resetFilters() {
   state.filter = '';
+  state.sportFilter = '';
   state.distanceMin = null;
   state.distanceMax = null;
   state.powerMin = null;
   state.powerMax = null;
   if (els.activityFilter) els.activityFilter.value = '';
+  if (els.sportFilter) els.sportFilter.value = '';
   for (const input of [els.distanceMin, els.distanceMax, els.powerMin, els.powerMax]) {
     if (input) input.value = '';
   }
+}
+
+function updateSportFilterOptions() {
+  if (!els.sportFilter) return;
+  const sports = new Map();
+  for (const activity of state.activities) {
+    const type = activityTypeKey(activity);
+    if (!sports.has(type)) {
+      sports.set(type, activityTypeLabel(activity));
+    }
+  }
+  const entries = [...sports.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: 'base' }));
+  els.sportFilter.innerHTML = '<option value="">All types</option>'
+    + entries.map(([sport, label]) => (
+      `<option value="${escapeHtml(sport)}">${escapeHtml(label)}</option>`
+    )).join('');
+  if (state.sportFilter && !sports.has(state.sportFilter)) {
+    state.sportFilter = '';
+  }
+  els.sportFilter.value = state.sportFilter;
+  els.sportFilter.disabled = entries.length === 0;
 }
 
 function activityDistance(activity) {
@@ -385,6 +413,9 @@ function filteredActivities() {
 
   return state.activities
     .filter((activity) => {
+      if (state.sportFilter && activityTypeKey(activity) !== state.sportFilter) {
+        return false;
+      }
       if (query && !activity.name.toLowerCase().includes(query)) return false;
 
       if (distanceMin !== null || distanceMax !== null) {
@@ -679,18 +710,26 @@ function updateStats() {
   syncCompareButton();
 
   if (!filtered.length) {
-    const rangeParts = [];
-    if (state.distanceMin !== null || state.distanceMax !== null) rangeParts.push('distance');
-    if (state.powerMin !== null || state.powerMax !== null) rangeParts.push('power');
+    const filterParts = [];
+    if (state.sportFilter) {
+      const label = els.sportFilter?.selectedOptions?.[0]?.textContent
+        || state.sportFilter;
+      filterParts.push(`type “${label}”`);
+    }
+    if (state.distanceMin !== null || state.distanceMax !== null) {
+      filterParts.push('the distance filter');
+    }
+    if (state.powerMin !== null || state.powerMax !== null) {
+      filterParts.push('the power filter');
+    }
     let message;
-    if (query && rangeParts.length) {
-      message = `No activities match “${escapeHtml(query)}” with the `
-        + `${rangeParts.join(' and ')} filter${rangeParts.length === 1 ? '' : 's'}.`;
+    if (query && filterParts.length) {
+      message = `No activities match “${escapeHtml(query)}” with `
+        + `${filterParts.join(' and ')}.`;
     } else if (query) {
       message = `No activities match “${escapeHtml(query)}”.`;
     } else {
-      message = `No activities match the ${rangeParts.join(' and ')} `
-        + `filter${rangeParts.length === 1 ? '' : 's'}.`;
+      message = `No activities match ${filterParts.join(' and ')}.`;
     }
     els.statsBody.innerHTML = `<tr class="no-matches"><td colspan="${columns.length}">`
       + `${message}</td></tr>`;
@@ -737,7 +776,7 @@ function updateStats() {
                 aria-label="Remove ${escapeHtml(activity.name)}"
                 title="Remove ${escapeHtml(activity.name)}">×</button>
             </span>
-            <span class="stat-sport">${escapeHtml(activity.sportLabel)}
+            <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))}
               ${isBaseline ? '<span class="baseline-tag">baseline</span>' : ''}
               ${hidden ? '<span class="hidden-tag">hidden</span>' : ''}
             </span>
@@ -819,7 +858,10 @@ function syncSpeedMetricLabel() {
   if (!input) return;
   const spans = input.closest('.metric-toggle')?.querySelectorAll('span');
   if (spans?.[0]) spans[0].textContent = chart.paceMode ? 'Pace' : 'Speed';
-  if (spans?.[1]) spans[1].textContent = chart.paceMode ? '/km' : 'km/h';
+  if (spans?.[1]) {
+    spans[1].textContent = chart.speedUnit
+      || (chart.paceMode ? '/km' : 'km/h');
+  }
 }
 
 function syncCadenceMetricLabel() {
@@ -2038,6 +2080,7 @@ function updateEmptyState() {
 }
 
 function refresh({ resetChart = false } = {}) {
+  updateSportFilterOptions();
   updateMetricAvailability();
   updateStats();
   updateEmptyState();
@@ -2821,6 +2864,14 @@ function bindEvents() {
       updateSwim();
     updateRun();
     }
+  });
+
+  els.sportFilter?.addEventListener('change', () => {
+    state.sportFilter = els.sportFilter.value;
+    updateStats();
+    applyChartVisibility({ resetView: true });
+    updateSwim();
+    updateRun();
   });
 
   const rangeFilterInputs = [
