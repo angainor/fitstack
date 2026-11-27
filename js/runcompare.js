@@ -97,10 +97,12 @@ export function buildRunCompareHtml(activities, {
   const longestRun = runs.reduce((best, run) => (
     runDistance(run) > runDistance(best) ? run : best
   ), runs[0]);
-  let cumulative = 0;
-  const cumulativeDistances = longestRun.laps.laps.map((lap) => {
-    cumulative += Number.isFinite(lap.distance) ? lap.distance : 0;
-    return cumulative;
+  const cumulativeByRun = runs.map((run) => {
+    let total = 0;
+    return run.laps.laps.map((lap) => {
+      total += Number.isFinite(lap.distance) ? lap.distance : 0;
+      return total;
+    });
   });
 
   const fmtIntervalLength = (meters) => {
@@ -113,16 +115,17 @@ export function buildRunCompareHtml(activities, {
   for (const lap of allLaps) {
     intervalCounts.set(lap.type, (intervalCounts.get(lap.type) || 0) + 1);
   }
-  const intervalFilters = RUN_INTERVAL_ORDER.map((type) => {
-    const count = intervalCounts.get(type) || 0;
-    const disabled = count === 0 ? ' disabled' : '';
-    return `<label class="type-filter${count === 0 ? ' is-empty' : ''}">
-      <input type="checkbox" data-interval-filter="${type}"${count ? ' checked' : ''}${disabled}>
+  const intervalFilters = RUN_INTERVAL_ORDER
+    .filter((type) => (intervalCounts.get(type) || 0) > 0)
+    .map((type) => {
+      const count = intervalCounts.get(type) || 0;
+      return `<label class="type-filter">
+      <input type="checkbox" data-interval-filter="${type}" checked>
       <span class="type-dot type-${type}"></span>
       <span>${escapeHtml(RUN_INTERVAL_LABELS[type])}</span>
       <span class="type-count">${count}</span>
     </label>`;
-  }).join('');
+    }).join('');
   const fmtStride = (value) => (
     Number.isFinite(value) ? `${value.toFixed(2)} m` : '—'
   );
@@ -187,14 +190,28 @@ export function buildRunCompareHtml(activities, {
   };
   const maxLaps = Math.max(0, ...runs.map((run) => run.laps.laps.length));
   const lapRows = Array.from({ length: maxLaps }, (_, index) => {
-    const rowLaps = runs.map((run) => run.laps.laps[index]);
-    const types = [...new Set(rowLaps.filter(Boolean).map((lap) => lap.type))];
-    return `<tr data-lap-types="${types.join(',')}">
-      <th scope="row" class="lap-num">${index + 1}</th>
-      <td data-col="cum">${Number.isFinite(cumulativeDistances[index])
-        ? escapeHtml(fmtDistance(cumulativeDistances[index])) : '—'}</td>
-      ${rowLaps.map((lap, runIndex) => lapCells(lap, runIndex)).join('')}
-    </tr>`;
+    const groupRows = [];
+    runs.forEach((run, runIndex) => {
+      const lap = run.laps.laps[index];
+      if (!lap) return;
+      groupRows.push({ lap, run, runIndex });
+    });
+    return groupRows.map(({ lap, run, runIndex }, rowIndex) => {
+      const cumulative = cumulativeByRun[runIndex]?.[index];
+      const classes = [
+        'activity-row',
+        index % 2 === 1 ? 'lap-alt' : '',
+        rowIndex === groupRows.length - 1 ? 'lap-end' : '',
+      ].filter(Boolean).join(' ');
+      return `<tr class="${classes}" data-lap-types="${lap.type}" data-sync-row="lap-${index}">
+        ${rowIndex === 0 ? `<td class="lap-num" rowspan="${groupRows.length}">${index + 1}</td>` : ''}
+        <td class="activity-cell"><span class="dot" style="background:${run.color}"></span>${escapeHtml(run.activity.name)}</td>
+        <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
+        <td data-col="cum">${Number.isFinite(cumulative)
+          ? escapeHtml(fmtDistance(cumulative)) : '—'}</td>
+        ${lapCells(lap, runIndex)}
+      </tr>`;
+    }).join('');
   }).join('');
 
   const summarizeRun = (run) => {
@@ -240,36 +257,32 @@ export function buildRunCompareHtml(activities, {
       stride: strideDistance > 0 ? strideSum / strideDistance : null,
     };
   };
-  const summaryCells = runs.map((run, runIndex) => {
+  const summaryCellsForRun = (run, runIndex) => {
     const summary = summarizeRun(run);
-    return `<td class="muted" data-col="type">—</td>
-      <td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
+    return `<td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
       <td data-col="time" data-sum-run="${runIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
       <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceOrSpeed(summary.pace, 'running'))}</td>
       <td data-col="hr" data-sum-run="${runIndex}" data-sum-metric="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
       <td data-col="cadence" data-sum-run="${runIndex}" data-sum-metric="cadence">${Number.isFinite(summary.cadence) && summary.cadence > 0
         ? Math.round(summary.cadence) : '—'}</td>
       ${hasStride ? `<td data-col="stride" data-sum-run="${runIndex}" data-sum-metric="stride">${escapeHtml(fmtStride(summary.stride))}</td>` : ''}`;
-  }).join('');
-  const summaryRow = `<tr class="summary-row">
-    <th scope="row" class="lap-num">Summary</th>
-    <td data-col="cum">—</td>
-    ${summaryCells}
-  </tr>`;
-  const lapHeaders = runs.map((run) => (
-    `<th colspan="${runColumnCount}" style="color:${run.color}">${escapeHtml(run.activity.name)}</th>`
-  )).join('');
-  const lapSubHeaders = runs.map(() => (
-    '<th data-col="type">Type</th><th data-col="dist">Length</th>'
+  };
+  const summaryRows = runs.map((run, runIndex) => `<tr class="summary-row">
+    <td class="activity-cell"><span class="dot" style="background:${run.color}"></span>${escapeHtml(run.activity.name)}</td>
+    <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
+    ${summaryCellsForRun(run, runIndex)}
+  </tr>`).join('');
+  const summaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
+    + '<th data-col="dist">Distance</th>'
     + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
-    + '<th data-col="hr">HR</th><th data-col="cadence" title="steps per minute">Cadence</th>'
-    + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '')
-  )).join('');
-  const lapSource = runs.map((run) => (
-    `<span class="dot" style="background:${run.color}"></span>
-      ${escapeHtml(run.activity.name)}: ${escapeHtml(sourceLabel(run.laps))}`
-  )).join(' · ') + ` · cumulative distance from ${escapeHtml(longestRun.activity.name)}`;
-
+    + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
+    + (hasStride ? '<th data-col="stride">Stride</th>' : '');
+  const lapHeaders = '<th data-col="cum">Cum. dist</th>'
+    + '<th data-col="type">Type</th><th data-col="dist">Length</th>'
+    + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
+    + '<th data-col="hr">HR</th>'
+    + '<th data-col="cadence" title="steps per minute">Cadence</th>'
+    + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '');
   const athleteCards = runs.map((run) => {
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === run.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
@@ -436,6 +449,7 @@ export function buildRunCompareHtml(activities, {
   const plotSection = buildFocusPlots({
     series: runs.map((run) => ({
       name: run.activity.name,
+      date: fmtDate(run.activity.date),
       color: run.color,
       dash: run.dash,
       samples: run.activity.samples || [],
@@ -495,31 +509,88 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
   margin-right:4px; vertical-align:1px; }
 .table-wrap { overflow-x:auto; }
-.lap-table { width:100%; min-width:900px; border-collapse:collapse;
+.interval-table-area { width:max-content; max-width:100%; margin:0 auto; }
+.lap-table { width:max-content; min-width:900px; border-collapse:collapse;
   font-size:11px; font-variant-numeric:tabular-nums; }
 .lap-table th, .lap-table td { padding:7px 8px; border-bottom:1px solid ${colors.border};
   text-align:right; white-space:nowrap; }
 .lap-table th:first-child, .lap-table td:first-child { text-align:left; }
 .lap-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
   letter-spacing:.05em; }
-.lap-table .lap-num { font-weight:600; }
+.lap-table .lap-num { font-weight:600; vertical-align:middle; }
+.lap-table thead th:first-child,
+.lap-table td.lap-num,
+.lap-table .activity-cell,
+.lap-table .date-cell,
+.summary-table .activity-cell,
+.summary-table .date-cell { width:1%; }
+.lap-table .activity-cell, .summary-table .activity-cell {
+  text-align:left; white-space:nowrap;
+}
+.date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
+.lap-table tbody tr.activity-row td {
+  border-bottom: 0;
+}
+.lap-table tbody tr.activity-row td.lap-num {
+  border-bottom: 1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
+}
+.lap-table tbody tr.lap-alt td {
+  background: ${dark ? 'rgba(148,163,184,.07)' : 'rgba(148,163,184,.13)'};
+}
+.lap-table tbody tr.lap-end td {
+  border-bottom: 1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
+}
+.summary-block { margin-top:16px; }
+.summary-block h3 { margin:0 0 6px; font-size:12px; font-weight:650; }
+.summary-table { width:max-content; border-collapse:collapse; font-size:11px;
+  font-variant-numeric:tabular-nums; }
+.summary-table th, .summary-table td { padding:7px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.summary-table th:first-child, .summary-table td:first-child { text-align:left; }
+.summary-table thead th { color:${colors.muted}; font-size:9px;
+  text-transform:uppercase; letter-spacing:.05em; }
+.summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .lap-table .summary-row td, .lap-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
   border-top: 1px solid ${colors.border};
   font-weight: 650;
 }
-.interval-controls { display:flex; align-items:flex-start; justify-content:space-between;
-  gap:8px 16px; flex-wrap:wrap; margin:8px 0 10px; }
-.column-filters { display:flex; gap:10px; flex-wrap:wrap; align-items:center;
-  color:${colors.muted}; font-size:10px; }
-.filter-label { text-transform:uppercase; letter-spacing:.05em; }
-.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-.column-filter input { accent-color:${colors.text}; }
-.interval-filters { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center;
-  color:${colors.muted}; font-size:10px; margin-left:auto; justify-content:flex-end; }
-.type-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
-.type-filter.is-empty { opacity:.4; cursor:default; }
-.type-filter input { accent-color:${colors.text}; }
+.interval-controls { display:flex; flex-direction:column; align-items:flex-start;
+  gap:10px; margin:8px 0 10px; }
+.filter-group { display:flex; flex-direction:column; gap:4px; }
+.filter-label { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.column-filters, .interval-filters {
+  display:grid; gap:6px 8px;
+  align-items:center; color:${colors.muted}; font-size:10px;
+}
+.column-filters { grid-auto-flow:column; grid-auto-columns:100px; width:max-content; }
+.interval-filters { grid-template-columns:repeat(5, 104px); width:max-content; }
+.interval-controls .column-filter, .interval-controls .type-filter {
+  display:flex; align-items:center; gap:5px; position:relative;
+  width:100%; min-height:24px; padding:3px 8px;
+  border:1px solid ${colors.border}; border-radius:999px;
+  background:transparent; color:${colors.muted}; white-space:nowrap;
+  cursor:pointer; line-height:1.2; }
+.interval-controls .column-filter::before,
+.interval-controls .type-filter::before {
+  content:""; display:flex; align-items:center; justify-content:center;
+  flex:0 0 13px; width:13px; height:13px; font-size:10px; line-height:1;
+  border:1px solid currentColor; border-radius:4px; opacity:.7; }
+.interval-controls .column-filter:has(input:checked),
+.interval-controls .type-filter:has(input:checked) {
+  color:${colors.text}; border-color:${colors.muted}; background:${colors.panel2}; }
+.interval-controls .column-filter:has(input:checked)::before,
+.interval-controls .type-filter:has(input:checked)::before {
+  content:"✓"; color:${colors.panel}; background:${colors.text};
+  border-color:${colors.text}; opacity:1; }
+.interval-controls .column-filter:focus-within,
+.interval-controls .type-filter:focus-within {
+  outline:1px solid ${colors.text}; outline-offset:1px; }
+.interval-controls .column-filter input,
+.interval-controls .type-filter input {
+  position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+.type-count { margin-left:auto; }
 .type-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
 .type-warmup { color:#38bdf8; }
 .type-run { color:#22c55e; }
@@ -554,16 +625,29 @@ ${mapSection}
 ${plotSection}
 <section class="panel">
   <h2>Intervals</h2>
-  <p class="sub">${lapSource}</p>
-  ${maxLaps ? `<div class="interval-controls">
-    <div class="column-filters"><span class="filter-label">Columns</span>${columnFilters}</div>
-    <div class="interval-filters">${intervalFilters}</div>
-  </div>
-  <div class="table-wrap"><table class="lap-table selectable">
-    <thead><tr><th>Lap</th><th data-col="cum">Cum. dist</th>${lapHeaders}</tr>
-      <tr><th></th><th data-col="cum"></th>${lapSubHeaders}</tr></thead>
-    <tbody>${lapRows}${summaryRow}</tbody>
-  </table></div>` : '<p class="muted">No lap data.</p>'}
+  ${maxLaps ? `<div class="interval-table-area">
+    <div class="interval-controls">
+      <div class="filter-group">
+        <span class="filter-label">Columns</span>
+        <div class="column-filters">${columnFilters}</div>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Interval type</span>
+        <div class="interval-filters">${intervalFilters}</div>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="lap-table selectable">
+      <thead><tr><th>Lap</th><th>Activity</th><th class="date-cell">Date</th>${lapHeaders}</tr></thead>
+      <tbody>${lapRows}</tbody>
+    </table></div>
+    <div class="summary-block">
+      <h3>Summary</h3>
+      <div class="table-wrap"><table class="summary-table">
+        <thead><tr>${summaryHeaders}</tr></thead>
+        <tbody>${summaryRows}</tbody>
+      </table></div>
+    </div>
+  </div>` : '<p class="muted">No lap data.</p>'}
 </section>
 <footer>Generated by FitStack${hasMap ? ' · map tiles © Esri' : ''}</footer>
 </div>

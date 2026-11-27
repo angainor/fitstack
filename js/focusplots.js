@@ -125,6 +125,7 @@ export function buildFocusPlots({
       }
       return {
         name: String(item?.name || ''),
+        date: String(item?.date || ''),
         color: item?.color || '#4DABF7',
         dash: Array.isArray(item?.dash) ? item.dash : [],
         samples,
@@ -322,6 +323,7 @@ export function buildFocusPlots({
       },
       series: pointsBySeries.map((entry) => ({
         name: entry.item.name,
+        date: entry.item.date,
         color: entry.item.color,
         dash: entry.item.dash,
         intervals: entry.item.intervals.map((interval) => ({
@@ -421,9 +423,10 @@ export function buildFocusPlots({
     + `${controls}${overlayToggle}</div></div>`
     + `<div class="plot-legend">${legend}</div>`
     + `<div class="plot-stack">${figures.join('')}</div>`
-    + '<div class="selection-stats" hidden><h2>Selection stats</h2>'
+    + '<div class="selection-stats" hidden><div class="selection-stats-inner">'
+    + '<h2>Selection stats</h2>'
     + '<div class="table-wrap"><table class="selection-table">'
-    + '<thead></thead><tbody></tbody></table></div></div>'
+    + '<thead></thead><tbody></tbody></table></div></div></div>'
     + '</section>';
 }
 
@@ -475,13 +478,15 @@ export function focusPlotCss(colors) {
 .plot-hit { cursor:crosshair; }
 .selection-stats { margin-top:14px; padding-top:10px; border-top:1px solid ${colors.border}; }
 .selection-stats[hidden] { display:none; }
+.selection-stats-inner { width:max-content; max-width:100%; margin:0 auto; }
 .selection-stats h2 { margin:0 0 6px; font-size:12px; }
-.selection-table { width:100%; border-collapse:collapse; font-size:11px;
+.selection-table { width:max-content; border-collapse:collapse; font-size:11px;
   font-variant-numeric:tabular-nums; }
-.selection-table th, .selection-table td { padding:5px 8px;
+.selection-table th, .selection-table td { padding:7px 8px;
   border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
 .selection-table th:first-child, .selection-table td:first-child {
   text-align:left; }
+.selection-table .date-cell { text-align:left; color:${colors.muted}; }
 .selection-table thead th { color:${colors.muted}; font-size:9px;
   text-transform:uppercase; letter-spacing:.05em; }
 .selection-table .row-name { display:inline-flex; align-items:center; gap:5px; }
@@ -1058,7 +1063,9 @@ export function focusPlotScript() {
   const renderSelectionStats = (start, end) => {
     if (!statsBox || !statsHead || !statsBody || !plotStates.length) return;
     const data = plotStates[0].data;
+    const hasDate = data.series.some((series) => series.date);
     statsHead.innerHTML = '<tr><th>Activity</th>'
+      + (hasDate ? '<th class="date-cell">Date</th>' : '')
       + statsColumns.map(([, label]) => '<th>' + escapeStat(label) + '</th>').join('')
       + '</tr>';
     statsBody.innerHTML = data.series.map((series) => {
@@ -1066,6 +1073,9 @@ export function focusPlotScript() {
       return '<tr><td><span class="row-name"><i style="background:'
         + escapeStat(series.color) + '"></i>' + escapeStat(series.name)
         + '</span></td>'
+        + (hasDate
+          ? '<td class="date-cell">' + escapeStat(series.date || '—') + '</td>'
+          : '')
         + statsColumns.map(([key]) => '<td>' + statText(key, stats) + '</td>').join('')
         + '</tr>';
     }).join('');

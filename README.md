@@ -52,27 +52,34 @@ filters, and stacked metric panels sharing one distance axis.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/focus_dark.png">
-  <img src="doc/focus_light.png" alt="Run comparison focus window with interval-colored pace plot and a side-by-side interval table.">
+  <img src="doc/focus_light.png" alt="Run comparison focus window with interval-colored plots and a shared lap table listing one row per run per lap, with date, type, pace, heart rate, cadence and stride.">
 </picture>
 
-**Run focus window.** Interval bands are colored by type, and the
-side-by-side table exposes each lap's pace, heart rate, cadence and stride.
+**Run focus window.** Interval bands are colored by type, and the shared
+interval table puts each run’s lap on its own row with a date column. The
+separate Summary below follows the visible interval types.
 
-<img src="doc/focus_overview.png" alt="Run comparison overview with per-run summary cards, route playback map and interval plots.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="doc/focus_overview_dark.png">
+  <img src="doc/focus_overview_light.png" alt="Bike comparison overview with per-ride summary cards and a shared route playback map.">
+</picture>
 
-**Comparison overview.** Per-run summary cards, route playback, and interval
-plots above the lap table.
+**Comparison overview.** Per-activity summary cards and route playback; the
+longest route sets the shared timeline.
 
-<img src="doc/focus_filtered.png" alt="Run comparison filtered to work intervals only, with matching plot bands, table rows and summary.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="doc/focus_filtered_dark.png">
+  <img src="doc/focus_filtered_light.png" alt="Run comparison filtered to Run intervals only, with matching plot bands, lap-table rows and a Summary table.">
+</picture>
 
 **Interval filters.** Unchecking warm-up, recovery and cool-down leaves only
-the work reps; the plots, table and summary row follow the visible types.
+the Run reps; the plots, lap table and Summary follow the visible types.
 
-<img src="doc/selection_stats.png" alt="Focus-window plots with a drag-selected range and a Selection stats table below them, one row per activity.">
+<img src="doc/selection_stats.png" alt="Focus-window elevation plot with a drag-selected range and a Selection stats table showing activity, date and bike metrics.">
 
 **Selection stats.** Drag across any focus plot to select one shared range;
-the table below reports per-activity distance, time, pace or speed, heart rate,
-power, cadence, elevation gain and stride where available.
+the table below reports each activity’s date, distance, time, pace or speed,
+heart rate, power, cadence, elevation gain and stride where available.
 
 <img src="doc/workouts.png" alt="FitStack Workouts editor with reusable intervals and repeat groups.">
 

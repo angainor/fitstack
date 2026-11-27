@@ -120,42 +120,55 @@ export function buildBikeCompareHtml(activities, {
     </label>`;
   }).join('');
 
-  const intervalCells = (lap, bikeIndex, cumulative) => {
-    if (!lap) {
-      return intervalColumns
-        .map(([key]) => `<td class="muted" data-col="${key}">—</td>`)
-        .join('');
-    }
-    const cumulativeText = Number.isFinite(cumulative) ? fmtDistance(cumulative) : '—';
-    const speed = Number.isFinite(lap.distance) && lap.distance > 0
-      && Number.isFinite(lap.timer) && lap.timer > 0
-      ? lap.distance / lap.timer : null;
-    return `<td data-col="cum" data-lap-type="${lap.type}">
-        <span class="lap-value">${escapeHtml(cumulativeText)}</span><span class="lap-off">—</span></td>
-      <td data-col="type" data-lap-type="${lap.type}" data-bike="${bikeIndex}"
-        data-distance="${Number.isFinite(lap.distance) ? lap.distance : ''}"
-        data-duration="${Number.isFinite(lap.timer) ? lap.timer : ''}"
-        data-power="${Number.isFinite(lap.power) ? lap.power : ''}"
-        data-hr="${Number.isFinite(lap.hr) ? lap.hr : ''}"
-        data-cadence="${Number.isFinite(lap.cadence) ? lap.cadence : ''}">
-        <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>
-      <td data-col="time" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtDuration(lap.timer))}</span><span class="lap-off">—</span></td>
-      <td data-col="speed" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtSpeed(speed))}</span><span class="lap-off">—</span></td>
-      <td data-col="power" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtPower(lap.power))}</span><span class="lap-off">—</span></td>
-      <td data-col="hr" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtHr(lap.hr))}</span><span class="lap-off">—</span></td>
-      <td data-col="cadence" data-lap-type="${lap.type}"><span class="lap-value">${escapeHtml(fmtCadence(lap.cadence))}</span><span class="lap-off">—</span></td>`;
-  };
-  const intervalRows = Array.from({ length: maxIntervals }, (_, index) => {
-    const rowLaps = bikes.map((bike) => bike.intervals[index]);
-    const types = [...new Set(rowLaps.filter(Boolean).map((lap) => lap.type))];
-    return `<tr data-lap-types="${types.join(',')}">
-      <th scope="row" class="lap-num">${index + 1}</th>
-      ${rowLaps.map((lap, bikeIndex) => intervalCells(
-        lap,
-        bikeIndex,
-        cumulativeByBike[bikeIndex]?.[index],
-      )).join('')}
-    </tr>`;
+  const lapHeaders = '<th data-col="cum">Cum. dist</th>'
+    + '<th data-col="type">Type</th>'
+    + '<th data-col="time">Time</th>'
+    + '<th data-col="speed">Speed</th>'
+    + '<th data-col="power">Power</th>'
+    + '<th data-col="hr">HR</th>'
+    + '<th data-col="cadence">Cadence</th>';
+  const summaryHeaders = '<th>Activity</th><th class="date-cell">Date</th>'
+    + '<th data-col="cum">Distance</th>'
+    + '<th data-col="time">Time</th>'
+    + '<th data-col="speed">Speed</th>'
+    + '<th data-col="power">Power</th>'
+    + '<th data-col="hr">HR</th>'
+    + '<th data-col="cadence">Cadence</th>';
+  const lapRows = Array.from({ length: maxIntervals }, (_, index) => {
+    const groupRows = [];
+    bikes.forEach((bike, bikeIndex) => {
+      const lap = bike.intervals[index];
+      if (lap) groupRows.push({ lap, bike, bikeIndex });
+    });
+    return groupRows.map(({ lap, bike, bikeIndex }, rowIndex) => {
+      const classes = [
+        'activity-row',
+        index % 2 === 1 ? 'lap-alt' : '',
+        rowIndex === groupRows.length - 1 ? 'lap-end' : '',
+      ].filter(Boolean).join(' ');
+      const speed = Number.isFinite(lap.distance) && lap.distance > 0
+        && Number.isFinite(lap.timer) && lap.timer > 0
+        ? lap.distance / lap.timer : null;
+      const cumulative = cumulativeByBike[bikeIndex]?.[index];
+      return `<tr class="${classes}" data-lap-types="${lap.type}" data-sync-row="lap-${index}">
+        ${rowIndex === 0 ? `<td class="lap-num" rowspan="${groupRows.length}">${index + 1}</td>` : ''}
+        <td class="activity-cell"><span class="dot" style="background:${bike.color}"></span>${escapeHtml(bike.activity.name)}</td>
+        <td class="date-cell">${escapeHtml(fmtDate(bike.activity.date))}</td>
+        <td data-col="cum">${escapeHtml(fmtDistance(cumulative))}</td>
+        <td data-col="type" data-lap-type="${lap.type}" data-bike="${bikeIndex}"
+          data-distance="${Number.isFinite(lap.distance) ? lap.distance : ''}"
+          data-duration="${Number.isFinite(lap.timer) ? lap.timer : ''}"
+          data-power="${Number.isFinite(lap.power) ? lap.power : ''}"
+          data-hr="${Number.isFinite(lap.hr) ? lap.hr : ''}"
+          data-cadence="${Number.isFinite(lap.cadence) ? lap.cadence : ''}">
+          <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>
+        <td data-col="time">${escapeHtml(fmtDuration(lap.timer))}</td>
+        <td data-col="speed">${escapeHtml(fmtSpeed(speed))}</td>
+        <td data-col="power">${escapeHtml(fmtPower(lap.power))}</td>
+        <td data-col="hr">${escapeHtml(fmtHr(lap.hr))}</td>
+        <td data-col="cadence">${escapeHtml(fmtCadence(lap.cadence))}</td>
+      </tr>`;
+    }).join('');
   }).join('');
 
   const summarizeBike = (bike) => {
@@ -196,35 +209,23 @@ export function buildBikeCompareHtml(activities, {
       cadence: cadenceTime > 0 ? cadenceSum / cadenceTime : null,
     };
   };
-  const summaryCells = bikes.map((bike, bikeIndex) => {
+  const summaryRows = bikes.map((bike, bikeIndex) => {
     const summary = summarizeBike(bike);
     const summarySpeed = summary.distance > 0 && summary.timer > 0
       ? summary.distance / summary.timer : null;
-    return `<td data-col="cum" data-sum-bike="${bikeIndex}" data-sum-metric="distance">${summary.distance !== null
-      ? escapeHtml(fmtDistance(summary.distance)) : '—'}</td>
-      <td class="muted" data-col="type">Avg</td>
+    return `<tr class="summary-row">
+      <td class="activity-cell"><span class="dot" style="background:${bike.color}"></span>${escapeHtml(bike.activity.name)}</td>
+      <td class="date-cell">${escapeHtml(fmtDate(bike.activity.date))}</td>
+      <td data-col="cum" data-sum-bike="${bikeIndex}" data-sum-metric="distance">${summary.distance !== null
+        ? escapeHtml(fmtDistance(summary.distance)) : '—'}</td>
       <td data-col="time" data-sum-bike="${bikeIndex}" data-sum-metric="time">${summary.timer > 0
         ? escapeHtml(fmtDuration(summary.timer)) : '—'}</td>
       <td data-col="speed" data-sum-bike="${bikeIndex}" data-sum-metric="speed">${escapeHtml(fmtSpeed(summarySpeed))}</td>
       <td data-col="power" data-sum-bike="${bikeIndex}" data-sum-metric="power">${escapeHtml(fmtPower(summary.power))}</td>
       <td data-col="hr" data-sum-bike="${bikeIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(summary.hr))}</td>
-      <td data-col="cadence" data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${escapeHtml(fmtCadence(summary.cadence))}</td>`;
+      <td data-col="cadence" data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${escapeHtml(fmtCadence(summary.cadence))}</td>
+    </tr>`;
   }).join('');
-  const summaryRow = `<tr class="summary-row">
-    <th scope="row" class="lap-num">Summary</th>
-    ${summaryCells}
-  </tr>`;
-  const intervalHeaders = bikes.map((bike) => (
-    `<th colspan="${intervalColumns.length}" class="bike-group-title"`
-    + ` data-group-columns="${intervalColumns.map(([key]) => key).join(',')}"`
-    + ` style="color:${bike.color}">${escapeHtml(bike.activity.name)}</th>`
-  )).join('');
-  const intervalSubHeaders = bikes.map(() => (
-    '<th data-col="cum">Cum. dist</th><th data-col="type">Type</th>'
-    + '<th data-col="time">Time</th><th data-col="speed">Speed</th>'
-    + '<th data-col="power">Power</th>'
-    + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
-  )).join('');
   const intervalLabel = (bike) => {
     if (bike.intervalSource === 'template') return `workout: ${bike.templateName}`;
     if (bike.intervalSource === 'auto') return 'auto-detected power intervals';
@@ -392,6 +393,7 @@ export function buildBikeCompareHtml(activities, {
   const plotSection = buildFocusPlots({
     series: bikes.map((bike) => ({
       name: bike.activity.name,
+      date: fmtDate(bike.activity.date),
       color: bike.color,
       dash: bike.dash,
       samples: bike.activity.samples || [],
@@ -456,20 +458,39 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .readouts b { color:${colors.text}; font-variant-numeric:tabular-nums; }
 .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; }
 .table-wrap { overflow-x:auto; }
-.interval-table { width:100%; min-width:1100px; border-collapse:collapse;
+.interval-table-area { width:max-content; max-width:100%; margin:0 auto; }
+.interval-table { width:max-content; min-width:900px; border-collapse:collapse;
   font-size:11px; font-variant-numeric:tabular-nums; }
 .interval-table th, .interval-table td { padding:7px 8px;
   border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
 .interval-table th:first-child, .interval-table td:first-child { text-align:left; }
+.interval-table .activity-cell { text-align:left; white-space:nowrap; }
+.interval-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
 .interval-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
   letter-spacing:.05em; }
-.interval-table .lap-num { font-weight:600; }
-.interval-table thead .bike-group-title { text-align:center; font-weight:650; }
-.interval-table .summary-row td, .interval-table .summary-row th {
-  background: rgba(148, 163, 184, 0.08);
-  border-top: 1px solid ${colors.border};
-  font-weight: 650;
+.interval-table .lap-num { font-weight:600; vertical-align:middle; }
+.interval-table tbody tr.activity-row td { border-bottom:0; }
+.interval-table tbody tr.activity-row td.lap-num {
+  border-bottom:1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
 }
+.interval-table tbody tr.lap-alt td {
+  background:${dark ? 'rgba(148,163,184,.07)' : 'rgba(148,163,184,.13)'};
+}
+.interval-table tbody tr.lap-end td {
+  border-bottom:1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
+}
+.summary-block { margin-top:16px; }
+.summary-block h3 { margin:0 0 6px; font-size:12px; font-weight:650; }
+.summary-table { width:max-content; border-collapse:collapse; font-size:11px;
+  font-variant-numeric:tabular-nums; }
+.summary-table th, .summary-table td { padding:7px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.summary-table th:first-child, .summary-table td:first-child { text-align:left; }
+.summary-table .activity-cell { text-align:left; white-space:nowrap; }
+.summary-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
+.summary-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
   border-radius:999px; font-size:9px; font-weight:600; }
 .type-auto { color:#38bdf8; }
@@ -479,20 +500,42 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .type-recovery { color:#a78bfa; }
 .type-cooldown { color:#fb7185; }
 .type-rest { color:#94a3b8; }
-.interval-controls { display:flex; justify-content:space-between; gap:10px;
-  flex-wrap:wrap; margin:10px 0 8px; }
-.column-filters { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center;
-  color:${colors.muted}; font-size:10px; }
-.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-.column-filter input { margin:0; accent-color:${colors.text}; }
-.interval-filters { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center;
-  color:${colors.muted}; font-size:10px; }
-.filter-label { text-transform:uppercase; letter-spacing:.05em; }
-.type-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
-.type-filter.is-empty { opacity:.4; cursor:default; }
-.type-filter input { accent-color:${colors.text}; }
+.interval-controls { display:flex; flex-direction:column; align-items:flex-start;
+  gap:10px; margin:10px 0 8px; }
+.filter-group { display:flex; flex-direction:column; gap:4px; }
+.filter-label { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.column-filters, .interval-filters {
+  display:grid; grid-auto-flow:column; grid-auto-columns:100px;
+  gap:6px 8px; align-items:center; color:${colors.muted}; font-size:10px;
+  width:max-content;
+}
+.interval-controls .column-filter, .interval-controls .type-filter {
+  display:flex; align-items:center; gap:5px; position:relative;
+  width:100%; min-height:24px; padding:3px 8px;
+  border:1px solid ${colors.border}; border-radius:999px;
+  background:transparent; color:${colors.muted}; white-space:nowrap;
+  cursor:pointer; line-height:1.2; }
+.interval-controls .column-filter::before,
+.interval-controls .type-filter::before {
+  content:""; display:flex; align-items:center; justify-content:center;
+  flex:0 0 13px; width:13px; height:13px; font-size:10px; line-height:1;
+  border:1px solid currentColor; border-radius:4px; opacity:.7; }
+.interval-controls .column-filter:has(input:checked),
+.interval-controls .type-filter:has(input:checked) {
+  color:${colors.text}; border-color:${colors.muted}; background:${colors.panel2}; }
+.interval-controls .column-filter:has(input:checked)::before,
+.interval-controls .type-filter:has(input:checked)::before {
+  content:"✓"; color:${colors.panel}; background:${colors.text};
+  border-color:${colors.text}; opacity:1; }
+.interval-controls .column-filter:focus-within,
+.interval-controls .type-filter:focus-within {
+  outline:1px solid ${colors.text}; outline-offset:1px; }
+.interval-controls .column-filter input,
+.interval-controls .type-filter input {
+  position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
 .type-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
-.type-count { color:${colors.muted}; }
+.type-count { margin-left:auto; }
 .lap-off { display:none; }
 .interval-table td.is-type-off > .lap-value { display:none; }
 .interval-table td.is-type-off > .lap-off { display:inline; }
@@ -519,14 +562,28 @@ ${plotSection}
     SMART/indoor rides, or an attached workout. Time, average power,
     average HR and cadence.</p>
   ${templates.length ? '' : '<p class="sub muted">No workouts yet — create one on the Workouts page.</p>'}
-  ${maxIntervals ? `<div class="interval-controls">
-    <div class="column-filters"><span class="filter-label">Columns</span>${columnFilters}</div>
-    ${intervalTypeFilters ? `<div class="interval-filters"><span class="filter-label">Show</span>${intervalTypeFilters}</div>` : ''}
-  </div>
-  <div class="table-wrap"><table class="interval-table selectable">
-    <thead><tr><th>#</th>${intervalHeaders}</tr>
-      <tr><th></th>${intervalSubHeaders}</tr></thead>
-    <tbody>${intervalRows}${summaryRow}</tbody></table></div>`
+  ${maxIntervals ? `<div class="interval-table-area">
+    <div class="interval-controls">
+      <div class="filter-group">
+        <span class="filter-label">Columns</span>
+        <div class="column-filters">${columnFilters}</div>
+      </div>
+      ${intervalTypeFilters ? `<div class="filter-group">
+        <span class="filter-label">Interval type</span>
+        <div class="interval-filters">${intervalTypeFilters}</div>
+      </div>` : ''}
+    </div>
+    <div class="table-wrap"><table class="interval-table selectable">
+      <thead><tr><th>Lap</th><th class="activity-cell">Activity</th><th class="date-cell">Date</th>${lapHeaders}</tr></thead>
+      <tbody>${lapRows}</tbody></table></div>
+    <div class="summary-block">
+      <h3>Summary</h3>
+      <div class="table-wrap"><table class="summary-table">
+        <thead><tr>${summaryHeaders}</tr></thead>
+        <tbody>${summaryRows}</tbody>
+      </table></div>
+    </div>
+  </div>`
     : '<p class="muted">No workout intervals.</p>'}
 </section>
 <footer>Generated by FitStack · map tiles © Esri</footer>
@@ -650,10 +707,6 @@ ${mapScript}
     for (const cell of document.querySelectorAll('[data-col]')) {
       cell.hidden = hidden.has(cell.dataset.col);
     }
-    for (const header of document.querySelectorAll('.bike-group-title')) {
-      const keys = (header.dataset.groupColumns || '').split(',').filter(Boolean);
-      header.colSpan = Math.max(1, keys.filter((key) => !hidden.has(key)).length);
-    }
   };
   columnFilters.forEach((input) => input.addEventListener('change', applyColumns));
   applyColumns();
@@ -670,9 +723,19 @@ ${mapScript}
   });
   document.querySelectorAll('table.selectable tbody tr').forEach((row) => {
     row.addEventListener('click', (event) => {
-      if (row.classList.contains('summary-row')) return;
       if (event.target.closest('a, button, input, select')) return;
-      row.classList.toggle('is-selected');
+      const key = row.dataset.syncRow;
+      if (!key) {
+        row.classList.toggle('is-selected');
+        return;
+      }
+      const group = [...document.querySelectorAll(
+        'table.selectable tbody tr[data-sync-row="' + key + '"]',
+      )];
+      const selected = group.some((entry) => entry.classList.contains('is-selected'));
+      document.querySelectorAll('table.selectable tbody tr.is-selected')
+        .forEach((entry) => entry.classList.remove('is-selected'));
+      if (!selected) group.forEach((entry) => entry.classList.add('is-selected'));
     });
   });
 })();

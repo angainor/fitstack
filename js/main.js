@@ -1426,6 +1426,7 @@ function buildSwimCompareHtml(
     series: [
       {
         name: first.name,
+        date: fmtDate(first.date),
         color: firstColor,
         dash: first.dash || [],
         samples: first.samples || [],
@@ -1433,6 +1434,7 @@ function buildSwimCompareHtml(
       },
       {
         name: second.name,
+        date: fmtDate(second.date),
         color: secondColor,
         dash: second.dash || [],
         samples: second.samples || [],
@@ -1448,16 +1450,17 @@ function buildSwimCompareHtml(
   for (const interval of [...firstIntervals, ...secondIntervals]) {
     intervalCounts.set(interval.type, (intervalCounts.get(interval.type) || 0) + 1);
   }
-  const intervalFilters = SWIM_INTERVAL_ORDER.map((type) => {
-    const count = intervalCounts.get(type) || 0;
-    const disabled = count === 0 ? ' disabled' : '';
-    return `<label class="type-filter${count === 0 ? ' is-empty' : ''}">
-      <input type="checkbox" data-interval-filter="${type}"${count ? ' checked' : ''}${disabled}>
+  const intervalFilters = SWIM_INTERVAL_ORDER
+    .filter((type) => (intervalCounts.get(type) || 0) > 0)
+    .map((type) => {
+      const count = intervalCounts.get(type) || 0;
+      return `<label class="type-filter">
+      <input type="checkbox" data-interval-filter="${type}" checked>
       <span class="type-dot type-${type}"></span>
       <span>${escapeHtml(SWIM_INTERVAL_LABELS[type])}</span>
       <span class="type-count">${count}</span>
     </label>`;
-  }).join('');
+    }).join('');
 
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
   const intervalColumns = [
@@ -1532,26 +1535,113 @@ function buildSwimCompareHtml(
       }).join('')}${summaryRow}</tbody></table>`;
   };
 
+  const sharedParticipants = [
+    { activity: first, intervals: firstIntervals, summary: firstSummary, color: firstColor },
+    { activity: second, intervals: secondIntervals, summary: secondSummary, color: secondColor },
+  ];
+  const sharedMaxIntervals = Math.max(
+    0,
+    ...sharedParticipants.map((participant) => participant.intervals.length),
+  );
+  const sharedLapHeaders = '<th data-col="type">Type</th>'
+    + '<th data-col="dist">Dist</th>'
+    + '<th data-col="time">Time</th>'
+    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="strokes">Strokes</th>'
+    + '<th data-col="swolf">SWOLF</th>'
+    + '<th data-col="hr">HR</th>'
+    + '<th data-col="cadence">Cadence</th>';
+  const sharedSummaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
+    + '<th data-col="dist">Distance</th>'
+    + '<th data-col="time">Time</th>'
+    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="strokes">Strokes</th>'
+    + '<th data-col="swolf">SWOLF</th>'
+    + '<th data-col="hr">HR</th>'
+    + '<th data-col="cadence">Cadence</th>';
+  const sharedLapRows = Array.from({ length: sharedMaxIntervals }, (_, index) => {
+    const groupRows = [];
+    sharedParticipants.forEach((participant, swimIndex) => {
+      const interval = participant.intervals[index];
+      if (interval) groupRows.push({ interval, participant, swimIndex });
+    });
+    return groupRows.map(({ interval, participant, swimIndex }, rowIndex) => {
+      const classes = [
+        'activity-row',
+        index % 2 === 1 ? 'lap-alt' : '',
+        rowIndex === groupRows.length - 1 ? 'lap-end' : '',
+      ].filter(Boolean).join(' ');
+      const distance = Number.isFinite(interval.distance) && interval.distance > 0
+        ? `${Math.round(interval.distance)} m` : '—';
+      const strokes = interval.type === 'rest'
+        ? '—'
+        : (Number.isFinite(interval.strokes) ? Math.round(interval.strokes).toLocaleString() : '—');
+      const stroke = interval.strokeLabel !== interval.typeLabel
+        && interval.strokeLabel !== '—'
+        ? `<span class="stroke">${escapeHtml(interval.strokeLabel)}</span>`
+        : '';
+      return `<tr class="${classes}" data-interval-type="${interval.type}"
+        data-sync-row="lap-${index}" data-swim="${swimIndex}"
+        data-distance="${dataNumber(interval.distance)}" data-timer="${dataNumber(interval.timer)}"
+        data-hr="${dataNumber(interval.avgHr)}" data-cadence="${dataNumber(interval.cadence)}"
+        data-strokes="${dataNumber(interval.strokes)}"
+        data-active-lengths="${dataNumber(interval.activeLengths)}">
+        ${rowIndex === 0 ? `<td class="lap-num" rowspan="${groupRows.length}">${index + 1}</td>` : ''}
+        <td class="activity-cell"><span class="dot" style="background:${participant.color}"></span>${escapeHtml(participant.activity.name)}</td>
+        <td class="date-cell">${escapeHtml(fmtDate(participant.activity.date))}</td>
+        <td data-col="type"><span class="type-badge type-${interval.type}">${escapeHtml(interval.typeLabel || SWIM_INTERVAL_LABELS[interval.type] || interval.type)}</span>${stroke}</td>
+        <td data-col="dist">${escapeHtml(distance)}</td>
+        <td data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
+        <td data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
+        <td data-col="strokes">${strokes}</td>
+        <td data-col="swolf">${Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—'}</td>
+        <td data-col="hr">${escapeHtml(fmtHr(interval.avgHr))}</td>
+        <td data-col="cadence">${Number.isFinite(interval.cadence) ? Math.round(interval.cadence) : '—'}</td>
+      </tr>`;
+    }).join('');
+  }).join('');
+  const sharedSummaryRows = sharedParticipants.map((participant, swimIndex) => {
+    const summary = participant.summary || {};
+    return `<tr class="summary-row">
+      <td class="activity-cell"><span class="dot" style="background:${participant.color}"></span>${escapeHtml(participant.activity.name)}</td>
+      <td class="date-cell">${escapeHtml(fmtDate(participant.activity.date))}</td>
+      <td data-col="dist" data-sum-swim="${swimIndex}" data-sum-metric="dist">${Number.isFinite(summary.distance) ? `${Math.round(summary.distance)} m` : '—'}</td>
+      <td data-col="time" data-sum-swim="${swimIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td data-col="pace" data-sum-swim="${swimIndex}" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
+      <td data-col="strokes" data-sum-swim="${swimIndex}" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes) ? Math.round(summary.totalStrokes) : '—'}</td>
+      <td data-col="swolf" data-sum-swim="${swimIndex}" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
+      <td data-col="hr" data-sum-swim="${swimIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(participant.activity.stats?.avgHr))}</td>
+      <td data-col="cadence" data-sum-swim="${swimIndex}" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence) ? Math.round(summary.avgCadence) : '—'}</td>
+    </tr>`;
+  }).join('');
   const intervalSection = `<section class="panel interval-panel">
     <div class="interval-head">
       <div><h2>All intervals</h2>
         <p class="sub">Every lap, including rest and drill. Warmup/cooldown
           are shown when FIT lap intensity records them.</p>
       </div>
+    </div>
+    <div class="interval-table-area">
       <div class="interval-controls">
-        <div class="column-filters" aria-label="Column filters">
-          <span class="filter-label">Columns</span>${columnFilters}
+        <div class="filter-group">
+          <span class="filter-label">Columns</span>
+          <div class="column-filters" aria-label="Column filters">${columnFilters}</div>
         </div>
-        <div class="interval-filters" aria-label="Interval type filters">
-          <span class="filter-label">Show</span>${intervalFilters}
+        <div class="filter-group">
+          <span class="filter-label">Interval type</span>
+          <div class="interval-filters" aria-label="Interval type filters">${intervalFilters}</div>
         </div>
       </div>
-    </div>
-    <div class="interval-grid">
-      <div class="interval-col"><h3>A · ${escapeHtml(first.name)}</h3>
-        ${intervalTable(first, firstIntervals, firstSummary)}</div>
-      <div class="interval-col"><h3>B · ${escapeHtml(second.name)}</h3>
-        ${intervalTable(second, secondIntervals, secondSummary)}</div>
+      <div class="table-wrap"><table class="interval-table selectable">
+        <thead><tr><th>Lap</th><th class="activity-cell">Activity</th><th class="date-cell">Date</th>${sharedLapHeaders}</tr></thead>
+        <tbody>${sharedLapRows}</tbody></table></div>
+      <div class="summary-block">
+        <h3>Summary</h3>
+        <div class="table-wrap"><table class="summary-table">
+          <thead><tr>${sharedSummaryHeaders}</tr></thead>
+          <tbody>${sharedSummaryRows}</tbody>
+        </table></div>
+      </div>
     </div>
   </section>`;
 
@@ -1652,24 +1742,46 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   border:1px solid ${colors.border}; border-radius:12px; }
 .panel h2 { margin:0 0 10px; color:${colors.muted}; font-size:12px;
   text-transform:uppercase; letter-spacing:.07em; }
-.interval-head { display:flex; align-items:flex-start; justify-content:space-between;
-  gap:12px; flex-wrap:wrap; }
+.interval-head { display:flex; flex-direction:column; align-items:flex-start;
+  gap:8px; flex-wrap:wrap; }
 .interval-head h2 { margin:0 0 2px; }
 .interval-head .sub { margin:0; max-width:560px; }
-.interval-controls { display:flex; align-items:flex-start; justify-content:flex-end;
-  gap:8px 18px; flex-wrap:wrap; }
-.column-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
-  color:${colors.muted}; font-size:10px; }
-.column-filter { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-.column-filter input { margin:0; accent-color:${colors.text}; }
-.interval-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
-  color:${colors.muted}; font-size:10px; }
-.filter-label { text-transform:uppercase; letter-spacing:.06em; font-size:9px; }
-.type-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
-.type-filter input { margin:0; accent-color:${colors.text}; }
-.type-filter.is-empty { opacity:.4; cursor:default; }
+.interval-controls { display:flex; flex-direction:column; align-items:flex-start;
+  gap:10px; margin:8px 0 0; }
+.filter-group { display:flex; flex-direction:column; gap:4px; }
+.filter-label { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.column-filters, .interval-filters {
+  display:grid; grid-auto-flow:column; grid-auto-columns:100px;
+  gap:6px 8px; align-items:center; color:${colors.muted}; font-size:10px;
+  width:max-content;
+}
+.interval-controls .column-filter, .interval-controls .type-filter {
+  display:flex; align-items:center; gap:5px; position:relative;
+  width:100%; min-height:24px; padding:3px 8px;
+  border:1px solid ${colors.border}; border-radius:999px;
+  background:transparent; color:${colors.muted}; white-space:nowrap;
+  cursor:pointer; line-height:1.2; }
+.interval-controls .column-filter::before,
+.interval-controls .type-filter::before {
+  content:""; display:flex; align-items:center; justify-content:center;
+  flex:0 0 13px; width:13px; height:13px; font-size:10px; line-height:1;
+  border:1px solid currentColor; border-radius:4px; opacity:.7; }
+.interval-controls .column-filter:has(input:checked),
+.interval-controls .type-filter:has(input:checked) {
+  color:${colors.text}; border-color:${colors.muted}; background:${colors.panel2}; }
+.interval-controls .column-filter:has(input:checked)::before,
+.interval-controls .type-filter:has(input:checked)::before {
+  content:"✓"; color:${colors.panel}; background:${colors.text};
+  border-color:${colors.text}; opacity:1; }
+.interval-controls .column-filter:focus-within,
+.interval-controls .type-filter:focus-within {
+  outline:1px solid ${colors.text}; outline-offset:1px; }
+.interval-controls .column-filter input,
+.interval-controls .type-filter input {
+  position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
 .type-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
-.type-count { color:${colors.muted}; font-variant-numeric:tabular-nums; }
+.type-count { color:${colors.muted}; margin-left:auto; font-variant-numeric:tabular-nums; }
 .type-warmup { color:#38bdf8; }
 .type-swim { color:#22c55e; }
 .type-drill { color:#f59e0b; }
@@ -1722,6 +1834,39 @@ tbody th { white-space:nowrap; }
   gap:10px; }
 .template-select { max-width:180px; padding:4px 6px; border:1px solid ${colors.border};
   border-radius:6px; background:${colors.panel2}; color:${colors.text}; font-size:11px; }
+.interval-table-area { width:max-content; max-width:100%; margin:0 auto; }
+.interval-table { width:max-content; min-width:900px; border-collapse:collapse;
+  font-size:11px; font-variant-numeric:tabular-nums; }
+.interval-table th, .interval-table td { padding:7px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.interval-table th:first-child, .interval-table td:first-child { text-align:left; }
+.interval-table .activity-cell { text-align:left; white-space:nowrap; }
+.interval-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
+.interval-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.interval-table .lap-num { font-weight:600; vertical-align:middle; }
+.interval-table tbody tr.activity-row td { border-bottom:0; }
+.interval-table tbody tr.activity-row td.lap-num {
+  border-bottom:1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
+}
+.interval-table tbody tr.lap-alt td {
+  background:${dark ? 'rgba(148,163,184,.07)' : 'rgba(148,163,184,.13)'};
+}
+.interval-table tbody tr.lap-end td {
+  border-bottom:1px solid ${dark ? 'rgba(139,148,158,.55)' : 'rgba(100,116,139,.45)'};
+}
+.summary-block { margin-top:16px; }
+.summary-block h3 { margin:0 0 6px; font-size:12px; font-weight:650; }
+.summary-table { width:max-content; border-collapse:collapse; font-size:11px;
+  font-variant-numeric:tabular-nums; }
+.summary-table th, .summary-table td { padding:7px 8px;
+  border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
+.summary-table th:first-child, .summary-table td:first-child { text-align:left; }
+.summary-table .activity-cell { text-align:left; white-space:nowrap; }
+.summary-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
+.summary-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 ${focusPlotCss(colors)}
 ${swimMap.css}
 footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
@@ -1777,7 +1922,10 @@ ${bars ? `<p class="sub">Longer bar = faster. Labels show median pace per 100 m.
     return Math.floor(total / 60) + ':' + pad2(total % 60);
   };
   const updateSummaries = (hidden) => {
-    for (const table of document.querySelectorAll('table.intervals')) {
+    const swimIndexes = [...new Set(
+      [...document.querySelectorAll('[data-sum-swim]')].map((cell) => cell.dataset.sumSwim),
+    )];
+    for (const swim of swimIndexes) {
       let distance = 0;
       let timer = 0;
       let hrSum = 0;
@@ -1789,7 +1937,9 @@ ${bars ? `<p class="sub">Longer bar = faster. Labels show median pace per 100 m.
       let swolfStrokes = 0;
       let swolfLengths = 0;
       let visible = 0;
-      for (const row of table.querySelectorAll('tbody tr[data-interval-type]')) {
+      for (const row of document.querySelectorAll(
+        '.interval-table tbody tr[data-swim="' + swim + '"]',
+      )) {
         if (hidden.has(row.dataset.intervalType)) continue;
         visible += 1;
         const lapDistance = num(row.dataset.distance);
@@ -1816,8 +1966,8 @@ ${bars ? `<p class="sub">Longer bar = faster. Labels show median pace per 100 m.
         }
       }
       const set = (metric, text) => {
-        const cell = table.querySelector(
-          '.summary-row [data-sum-metric="' + metric + '"]',
+        const cell = document.querySelector(
+          '.summary-row [data-sum-swim="' + swim + '"][data-sum-metric="' + metric + '"]',
         );
         if (cell) cell.textContent = text;
       };
