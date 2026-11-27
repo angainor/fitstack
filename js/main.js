@@ -608,15 +608,15 @@ function getCompareActivities() {
 }
 
 function compareMode(selected) {
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isRunLike(activity.sport))) {
     return 'runs';
   }
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => activity.sport === 'swimming')) {
     return 'swims';
   }
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isBikeActivity(activity))) {
     return 'bikes';
   }
@@ -628,16 +628,22 @@ function syncCompareButton() {
   const mode = compareMode(selected);
   if (els.compareSelected) {
     els.compareSelected.disabled = !mode;
-    els.compareSelected.textContent = mode === 'runs'
-      ? `Compare ${selected.length} runs`
-      : mode === 'swims'
-        ? `Compare ${selected.length} swims`
-        : mode === 'bikes' ? `Compare ${selected.length} bikes` : 'Compare selected';
+    if (selected.length === 1 && mode) {
+      els.compareSelected.textContent = 'View selected';
+    } else if (mode === 'runs') {
+      els.compareSelected.textContent = `Compare ${selected.length} runs`;
+    } else if (mode === 'swims') {
+      els.compareSelected.textContent = `Compare ${selected.length} swims`;
+    } else if (mode === 'bikes') {
+      els.compareSelected.textContent = `Compare ${selected.length} bikes`;
+    } else {
+      els.compareSelected.textContent = 'Compare selected';
+    }
   }
   if (els.compareSelection) {
     els.compareSelection.textContent = selected.length
-      ? `${selected.length} selected · 2–4 runs, swims or bikes`
-      : 'Select 2–4 runs, swims or bikes';
+      ? `${selected.length} selected · 1–4 runs, swims or bikes`
+      : 'Select 1–4 runs, swims or bikes';
   }
   const showStroke = mode === 'swims';
   if (els.compareStrokeWrap) els.compareStrokeWrap.hidden = !showStroke;
@@ -654,7 +660,7 @@ function openSelectedCompare() {
   } else if (mode === 'bikes') {
     openBikeCompare();
   } else {
-    toast('Select 2–4 runs, swims or bikes', 'warn');
+    toast('Select 1–4 runs, swims or bikes', 'warn');
   }
 }
 
@@ -1044,7 +1050,7 @@ async function renderRunCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -1065,7 +1071,7 @@ async function renderRunCompareWindow() {
 async function openRunCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'runs') {
-    toast('Choose 2–4 runs to compare', 'warn');
+    toast('Choose 1–4 runs to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);
@@ -1103,7 +1109,7 @@ async function renderBikeCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -1126,7 +1132,7 @@ async function renderBikeCompareWindow() {
 async function openBikeCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'bikes') {
-    toast('Choose 2–4 bikes to compare', 'warn');
+    toast('Choose 1–4 bikes to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);
@@ -1191,7 +1197,7 @@ async function renderSwimCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -1200,7 +1206,7 @@ async function renderSwimCompareWindow() {
     console.warn('Workout data unavailable:', error.message);
   }
 
-  if (selected.length > 2) {
+  if (selected.length !== 2) {
     context.win.document.open();
     context.win.document.write(buildSwimFocusHtml(selected, {
       stroke: context.stroke,
@@ -1233,7 +1239,7 @@ async function renderSwimCompareWindow() {
 async function openSwimCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'swims') {
-    toast('Choose 2–4 swims to compare', 'warn');
+    toast('Choose 1–4 swims to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);

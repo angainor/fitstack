@@ -296,7 +296,7 @@ export function buildRunCompareHtml(activities, {
   }).join('');
 
   const mapRuns = runs.filter((run) => run.route.length > 1);
-  const hasMap = mapRuns.length >= 2;
+  const hasMap = mapRuns.length >= 1;
   const mapData = mapRuns.map((run, index) => ({
     key: `r${index}`,
     route: run.route,
@@ -323,7 +323,9 @@ export function buildRunCompareHtml(activities, {
     </section>` : `
     <section class="panel">
       <h2>Route playback</h2>
-      <p class="muted">At least two selected runs need GPS points to show the route map.</p>
+      <p class="muted">${activities.length === 1
+        ? 'No GPS points in the selected run.'
+        : 'No selected runs have GPS points.'}</p>
     </section>`;
 
   const tileUrl = dark
@@ -411,7 +413,11 @@ export function buildRunCompareHtml(activities, {
 })();
 </script>` : '';
 
-  const title = `Run comparison — ${activities.length} runs`;
+  const runCount = activities.length;
+  const runNoun = runCount === 1 ? 'run' : 'runs';
+  const title = runCount === 1
+    ? `Run — ${activities[0].name}`
+    : `Run comparison — ${runCount} runs`;
   const plotMetrics = [
     { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
       value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
@@ -538,9 +544,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Run comparison</p>
-<h1>Run comparison</h1>
-<p class="sub">${activities.length} runs · laps or workout intervals · real elapsed-time route playback</p></header>
+<header><p class="eyebrow">FitStack · ${runCount === 1 ? 'Run view' : 'Run comparison'}</p>
+<h1>${runCount === 1 ? escapeHtml(activities[0].name) : 'Run comparison'}</h1>
+<p class="sub">${runCount} ${runNoun} · laps or workout intervals · real elapsed-time route playback</p></header>
 <div class="athletes">${athleteCards}</div>
 ${mapSection}
 ${plotSection}

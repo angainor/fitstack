@@ -8309,7 +8309,7 @@ function buildRunCompareHtml(activities, {
   }).join('');
 
   const mapRuns = runs.filter((run) => run.route.length > 1);
-  const hasMap = mapRuns.length >= 2;
+  const hasMap = mapRuns.length >= 1;
   const mapData = mapRuns.map((run, index) => ({
     key: `r${index}`,
     route: run.route,
@@ -8336,7 +8336,9 @@ function buildRunCompareHtml(activities, {
     </section>` : `
     <section class="panel">
       <h2>Route playback</h2>
-      <p class="muted">At least two selected runs need GPS points to show the route map.</p>
+      <p class="muted">${activities.length === 1
+        ? 'No GPS points in the selected run.'
+        : 'No selected runs have GPS points.'}</p>
     </section>`;
 
   const tileUrl = dark
@@ -8424,7 +8426,11 @@ function buildRunCompareHtml(activities, {
 })();
 <\/script>` : '';
 
-  const title = `Run comparison — ${activities.length} runs`;
+  const runCount = activities.length;
+  const runNoun = runCount === 1 ? 'run' : 'runs';
+  const title = runCount === 1
+    ? `Run — ${activities[0].name}`
+    : `Run comparison — ${runCount} runs`;
   const plotMetrics = [
     { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
       value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
@@ -8551,9 +8557,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Run comparison</p>
-<h1>Run comparison</h1>
-<p class="sub">${activities.length} runs · laps or workout intervals · real elapsed-time route playback</p></header>
+<header><p class="eyebrow">FitStack · ${runCount === 1 ? 'Run view' : 'Run comparison'}</p>
+<h1>${runCount === 1 ? escapeHtml(activities[0].name) : 'Run comparison'}</h1>
+<p class="sub">${runCount} ${runNoun} · laps or workout intervals · real elapsed-time route playback</p></header>
 <div class="athletes">${athleteCards}</div>
 ${mapSection}
 ${plotSection}
@@ -9118,10 +9124,16 @@ function buildSwimFocusHtml(activities, {
     mapId: 'swim-map',
   });
 
+  const swimCount = activities.length;
+  const swimNoun = swimCount === 1 ? 'swim' : 'swims';
+  const title = swimCount === 1
+    ? `Swim — ${activities[0].name}`
+    : `Swim comparison — ${swimCount} swims`;
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Swim comparison — ${activities.length} swims</title>
+<title>${escapeHtml(title)}</title>
 ${swimMap.head}
 <style>
 :root { color-scheme: ${dark ? 'dark' : 'light'}; }
@@ -9214,9 +9226,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 @media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Swim comparison</p>
-<h1>Swim comparison</h1>
-<p class="sub">${activities.length} swims · ${escapeHtml(strokeLabel)} · click rows to highlight</p></header>
+<header><p class="eyebrow">FitStack · ${swimCount === 1 ? 'Swim view' : 'Swim comparison'}</p>
+<h1>${swimCount === 1 ? escapeHtml(activities[0].name) : 'Swim comparison'}</h1>
+<p class="sub">${swimCount} ${swimNoun} · ${escapeHtml(strokeLabel)} · click rows to highlight</p></header>
 <div class="athletes">${cards}</div>
 ${swimMap.section}
 ${plotSection}
@@ -9953,7 +9965,7 @@ function buildBikeCompareHtml(activities, {
   }).join('');
 
   const mapBikes = bikes.filter((bike) => bike.route.length > 1);
-  const hasMap = mapBikes.length >= 2;
+  const hasMap = mapBikes.length >= 1;
   const mapData = mapBikes.map((bike, index) => ({
     key: `r${index}`,
     route: bike.route,
@@ -9980,8 +9992,10 @@ function buildBikeCompareHtml(activities, {
     </section>` : `
     <section class="panel">
       <h2>Route playback</h2>
-      <p class="muted">No GPS routes for at least two selected rides; use the workout
-        intervals below.</p>
+      <p class="muted">${activities.length === 1
+        ? 'No GPS route for the selected ride.'
+        : 'No GPS routes for the selected rides.'}</p>
+      <p class="muted">Use the workout intervals table below.</p>
     </section>`;
 
   const tileUrl = dark
@@ -10091,10 +10105,16 @@ function buildBikeCompareHtml(activities, {
     colors,
   });
 
+  const rideCount = activities.length;
+  const rideNoun = rideCount === 1 ? 'ride' : 'rides';
+  const title = rideCount === 1
+    ? `Bike — ${activities[0].name}`
+    : `Bike comparison — ${rideCount} rides`;
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bike comparison — ${activities.length} rides</title>
+<title>${escapeHtml(title)}</title>
 ${hasMap ? '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">' : ''}
 <style>
 :root { color-scheme: ${dark ? 'dark' : 'light'}; }
@@ -10180,9 +10200,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 @media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Bike comparison</p>
-<h1>Bike comparison</h1>
-<p class="sub">${activities.length} rides · workout intervals · outdoor route playback</p></header>
+<header><p class="eyebrow">FitStack · ${rideCount === 1 ? 'Bike view' : 'Bike comparison'}</p>
+<h1>${rideCount === 1 ? escapeHtml(activities[0].name) : 'Bike comparison'}</h1>
+<p class="sub">${rideCount} ${rideNoun} · workout intervals · outdoor route playback</p></header>
 <div class="athletes">${cards}</div>
 ${mapSection}
 ${plotSection}
@@ -11554,18 +11574,27 @@ function isOpenWaterActivity(activity) {
   );
 }
 
+function isIndoorCyclingActivity(activity) {
+  if (activity?.sport === 'indoor_cycling') return true;
+  if (activity?.sport !== 'cycling') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  return Number(subSport) === 5 || Number(subSport) === 6;
+}
+
 function activityTypeKey(activity) {
-  return isOpenWaterActivity(activity)
-    ? 'swimming:open-water'
-    : (activity?.sport || 'unknown');
+  if (isOpenWaterActivity(activity)) return 'swimming:open-water';
+  if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
+  return activity?.sport || 'unknown';
 }
 
 function activityTypeLabel(activity) {
   if (isOpenWaterActivity(activity)) return 'Open water swimming';
+  if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }
 
-return { isOpenWaterActivity, activityTypeKey, activityTypeLabel };
+return { isOpenWaterActivity, isIndoorCyclingActivity, activityTypeKey, activityTypeLabel };
 })();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
@@ -12170,15 +12199,15 @@ function getCompareActivities() {
 }
 
 function compareMode(selected) {
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isRunLike(activity.sport))) {
     return 'runs';
   }
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => activity.sport === 'swimming')) {
     return 'swims';
   }
-  if (selected.length >= 2 && selected.length <= 4
+  if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isBikeActivity(activity))) {
     return 'bikes';
   }
@@ -12190,16 +12219,22 @@ function syncCompareButton() {
   const mode = compareMode(selected);
   if (els.compareSelected) {
     els.compareSelected.disabled = !mode;
-    els.compareSelected.textContent = mode === 'runs'
-      ? `Compare ${selected.length} runs`
-      : mode === 'swims'
-        ? `Compare ${selected.length} swims`
-        : mode === 'bikes' ? `Compare ${selected.length} bikes` : 'Compare selected';
+    if (selected.length === 1 && mode) {
+      els.compareSelected.textContent = 'View selected';
+    } else if (mode === 'runs') {
+      els.compareSelected.textContent = `Compare ${selected.length} runs`;
+    } else if (mode === 'swims') {
+      els.compareSelected.textContent = `Compare ${selected.length} swims`;
+    } else if (mode === 'bikes') {
+      els.compareSelected.textContent = `Compare ${selected.length} bikes`;
+    } else {
+      els.compareSelected.textContent = 'Compare selected';
+    }
   }
   if (els.compareSelection) {
     els.compareSelection.textContent = selected.length
-      ? `${selected.length} selected · 2–4 runs, swims or bikes`
-      : 'Select 2–4 runs, swims or bikes';
+      ? `${selected.length} selected · 1–4 runs, swims or bikes`
+      : 'Select 1–4 runs, swims or bikes';
   }
   const showStroke = mode === 'swims';
   if (els.compareStrokeWrap) els.compareStrokeWrap.hidden = !showStroke;
@@ -12216,7 +12251,7 @@ function openSelectedCompare() {
   } else if (mode === 'bikes') {
     openBikeCompare();
   } else {
-    toast('Select 2–4 runs, swims or bikes', 'warn');
+    toast('Select 1–4 runs, swims or bikes', 'warn');
   }
 }
 
@@ -12606,7 +12641,7 @@ async function renderRunCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -12627,7 +12662,7 @@ async function renderRunCompareWindow() {
 async function openRunCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'runs') {
-    toast('Choose 2–4 runs to compare', 'warn');
+    toast('Choose 1–4 runs to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);
@@ -12665,7 +12700,7 @@ async function renderBikeCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -12688,7 +12723,7 @@ async function renderBikeCompareWindow() {
 async function openBikeCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'bikes') {
-    toast('Choose 2–4 bikes to compare', 'warn');
+    toast('Choose 1–4 bikes to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);
@@ -12753,7 +12788,7 @@ async function renderSwimCompareWindow() {
   const selected = context.ids
     .map((id) => state.activities.find((activity) => activity.id === id))
     .filter(Boolean);
-  if (selected.length < 2) return;
+  if (!selected.length) return;
 
   let workoutData = { templates: [], attachments: {} };
   try {
@@ -12762,7 +12797,7 @@ async function renderSwimCompareWindow() {
     console.warn('Workout data unavailable:', error.message);
   }
 
-  if (selected.length > 2) {
+  if (selected.length !== 2) {
     context.win.document.open();
     context.win.document.write(buildSwimFocusHtml(selected, {
       stroke: context.stroke,
@@ -12795,7 +12830,7 @@ async function renderSwimCompareWindow() {
 async function openSwimCompare() {
   let selected = getCompareActivities();
   if (compareMode(selected) !== 'swims') {
-    toast('Choose 2–4 swims to compare', 'warn');
+    toast('Choose 1–4 swims to compare', 'warn');
     return;
   }
   selected = await ensureFocusActivities(selected);

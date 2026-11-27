@@ -246,10 +246,16 @@ export function buildSwimFocusHtml(activities, {
     mapId: 'swim-map',
   });
 
+  const swimCount = activities.length;
+  const swimNoun = swimCount === 1 ? 'swim' : 'swims';
+  const title = swimCount === 1
+    ? `Swim — ${activities[0].name}`
+    : `Swim comparison — ${swimCount} swims`;
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Swim comparison — ${activities.length} swims</title>
+<title>${escapeHtml(title)}</title>
 ${swimMap.head}
 <style>
 :root { color-scheme: ${dark ? 'dark' : 'light'}; }
@@ -342,9 +348,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 @media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Swim comparison</p>
-<h1>Swim comparison</h1>
-<p class="sub">${activities.length} swims · ${escapeHtml(strokeLabel)} · click rows to highlight</p></header>
+<header><p class="eyebrow">FitStack · ${swimCount === 1 ? 'Swim view' : 'Swim comparison'}</p>
+<h1>${swimCount === 1 ? escapeHtml(activities[0].name) : 'Swim comparison'}</h1>
+<p class="sub">${swimCount} ${swimNoun} · ${escapeHtml(strokeLabel)} · click rows to highlight</p></header>
 <div class="athletes">${cards}</div>
 ${swimMap.section}
 ${plotSection}

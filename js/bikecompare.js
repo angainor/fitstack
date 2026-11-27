@@ -200,7 +200,7 @@ export function buildBikeCompareHtml(activities, {
   }).join('');
 
   const mapBikes = bikes.filter((bike) => bike.route.length > 1);
-  const hasMap = mapBikes.length >= 2;
+  const hasMap = mapBikes.length >= 1;
   const mapData = mapBikes.map((bike, index) => ({
     key: `r${index}`,
     route: bike.route,
@@ -227,8 +227,10 @@ export function buildBikeCompareHtml(activities, {
     </section>` : `
     <section class="panel">
       <h2>Route playback</h2>
-      <p class="muted">No GPS routes for at least two selected rides; use the workout
-        intervals below.</p>
+      <p class="muted">${activities.length === 1
+        ? 'No GPS route for the selected ride.'
+        : 'No GPS routes for the selected rides.'}</p>
+      <p class="muted">Use the workout intervals table below.</p>
     </section>`;
 
   const tileUrl = dark
@@ -338,10 +340,16 @@ export function buildBikeCompareHtml(activities, {
     colors,
   });
 
+  const rideCount = activities.length;
+  const rideNoun = rideCount === 1 ? 'ride' : 'rides';
+  const title = rideCount === 1
+    ? `Bike — ${activities[0].name}`
+    : `Bike comparison — ${rideCount} rides`;
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bike comparison — ${activities.length} rides</title>
+<title>${escapeHtml(title)}</title>
 ${hasMap ? '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">' : ''}
 <style>
 :root { color-scheme: ${dark ? 'dark' : 'light'}; }
@@ -427,9 +435,9 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 @media (max-width:720px) { .wrap { padding:20px 14px; } .athletes { grid-template-columns:1fr; } }
 </style></head>
 <body><div class="wrap">
-<header><p class="eyebrow">FitStack · Bike comparison</p>
-<h1>Bike comparison</h1>
-<p class="sub">${activities.length} rides · workout intervals · outdoor route playback</p></header>
+<header><p class="eyebrow">FitStack · ${rideCount === 1 ? 'Bike view' : 'Bike comparison'}</p>
+<h1>${rideCount === 1 ? escapeHtml(activities[0].name) : 'Bike comparison'}</h1>
+<p class="sub">${rideCount} ${rideNoun} · workout intervals · outdoor route playback</p></header>
 <div class="athletes">${cards}</div>
 ${mapSection}
 ${plotSection}
