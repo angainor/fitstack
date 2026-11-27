@@ -115,6 +115,7 @@ function mean(values) {
  * time do not inflate it.
  */
 export function buildSwimSummary(activity) {
+  if (activity?.summaryOnly && activity.swimSummary) return activity.swimSummary;
   const laps = activity?.laps || [];
   const distanceLaps = laps.filter(
     (lap) => Number.isFinite(lap.distance) && lap.distance > 0,

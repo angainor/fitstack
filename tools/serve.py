@@ -20,9 +20,9 @@ ACTIVITIES = ROOT / "data" / "activities"
 ACTIVITY_CACHE = ROOT / "data" / "activity-cache"
 INTERVAL_TYPES = {"warmup", "work", "recovery", "cooldown", "rest"}
 CACHE_ID_RE = re.compile(r"^[0-9a-f]{64}\.(?:fit|tcx|gpx|zip)$")
-MAX_BODY = 1_000_000
+MAX_BODY = 32 * 1024 * 1024
 MAX_ACTIVITY_FILE = 50 * 1024 * 1024
-MAX_COMPARISON_ACTIVITIES = 1000
+MAX_COMPARISON_ACTIVITIES = 10000
 
 
 def slugify(value: str) -> str:
@@ -188,6 +188,7 @@ def normalize_comparison(payload: object) -> dict:
         )
     activities = []
     for raw in raw_activities:
+        summary = None
         if isinstance(raw, str):
             key = raw
             label = ""
@@ -196,6 +197,9 @@ def normalize_comparison(payload: object) -> dict:
             key = str(raw.get("key", "")).strip()
             label = str(raw.get("name", ""))[:200]
             cache = str(raw.get("cache", "")).strip()
+            summary = raw.get("summary")
+            if summary is not None and not isinstance(summary, dict):
+                raise ValueError("Comparison activity summary must be an object")
         else:
             raise ValueError("Each comparison activity needs a key")
         if not key:
@@ -205,6 +209,8 @@ def normalize_comparison(payload: object) -> dict:
             if not CACHE_ID_RE.fullmatch(cache):
                 raise ValueError("Comparison activity cache id is invalid")
             entry["cache"] = cache
+        if summary:
+            entry["summary"] = summary
         activities.append(entry)
 
     def string_list(value: object, label: str) -> list[str]:

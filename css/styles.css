@@ -340,10 +340,6 @@ button {
   background: rgba(148, 163, 184, 0.055);
 }
 
-.activity-row.is-hidden {
-  opacity: 0.5;
-}
-
 .activity-visibility,
 .activity-remove {
   appearance: none;
@@ -844,10 +840,6 @@ button {
   box-shadow: inset 3px 0 0 rgba(77, 171, 247, 0.7);
 }
 
-.stats-table tbody tr.is-hidden {
-  opacity: 0.5;
-}
-
 .stat-activity {
   min-width: 270px;
   max-width: 360px;
@@ -888,6 +880,20 @@ button {
   place-items: center;
   cursor: pointer;
   flex: none;
+}
+
+.row-visibility {
+  transition: color 0.12s, opacity 0.12s;
+}
+
+.row-visibility[aria-pressed="false"] {
+  color: var(--muted-2);
+  opacity: 0.6;
+}
+
+.row-visibility[aria-pressed="false"]:hover {
+  opacity: 1;
+  color: var(--text);
 }
 
 .row-visibility:hover,

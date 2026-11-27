@@ -1,6 +1,8 @@
 // Snapshot and restore the visible comparison state. Activity keys are the
 // source filenames so a saved set can be matched after reloading the folder.
 
+import { buildActivitySummary } from './activity-summary.js';
+
 export function activityKey(activity) {
   return String(activity?.sourceName || activity?.name || activity?.id || '');
 }
@@ -28,6 +30,11 @@ export function buildComparisonSnapshot({
         ? cacheById.get(activity.id)
         : activity.cache;
       if (cache) entry.cache = cache;
+      const summary = activity.summary
+        || (activity.stats || activity.date || activity.samples
+          ? buildActivitySummary(activity)
+          : null);
+      if (summary) entry.summary = summary;
       return entry;
     }),
     visible: keysFor(visible),

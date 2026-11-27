@@ -216,6 +216,36 @@ class WorkoutApiTest(unittest.TestCase):
         _, after = self.request("GET", "/api/comparisons")
         self.assertEqual(after["comparisons"], [])
 
+    def test_comparison_keeps_activity_summaries(self):
+        summary = {
+            "version": 1,
+            "sport": "running",
+            "date": "2026-11-01T10:00:00.000Z",
+            "stats": {"distance": 10000, "duration": 3600, "avgHr": 145},
+            "channels": {"hr": True, "power": False},
+        }
+        state = {
+            "version": 1,
+            "activities": [
+                {"key": "morning-run.fit", "name": "Morning run", "summary": summary},
+            ],
+            "visible": ["morning-run.fit"],
+            "compare": ["morning-run.fit"],
+            "baseline": "morning-run.fit",
+            "options": {"xMode": "time", "smoothing": 0, "metrics": ["hr"]},
+        }
+        status, _ = self.request("POST", "/api/comparisons", {
+            "name": "Summary comparison",
+            "state": state,
+        })
+        self.assertEqual(status, 200)
+
+        _, loaded = self.request("GET", "/api/comparisons/summary-comparison")
+        self.assertEqual(
+            loaded["comparison"]["state"]["activities"][0]["summary"],
+            summary,
+        )
+
     def test_comparison_accepts_more_than_100_activities(self):
         activities = [
             {"key": f"activity-{index:03d}.fit", "name": f"Activity {index:03d}"}

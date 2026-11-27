@@ -37,6 +37,7 @@ import {
   buildComparisonSnapshot,
   resolveComparisonSnapshot,
 } from './comparison-state.js';
+import { activityFromSummary, buildActivitySummary } from './activity-summary.js';
 import { activityDuration, buildRunLaps, buildRunRoute } from './run.js';
 import {
   fmtDuration,
@@ -1020,11 +1021,13 @@ async function renderRunCompareWindow() {
 }
 
 async function openRunCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'runs') {
     toast('Choose 2–4 runs to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
 
   const win = window.open('', '_blank', 'width=1500,height=950');
   if (!win) {
@@ -1079,11 +1082,13 @@ async function renderBikeCompareWindow() {
 }
 
 async function openBikeCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'bikes') {
     toast('Choose 2–4 bikes to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
 
   const win = window.open('', '_blank', 'width=1500,height=950');
   if (!win) {
@@ -1184,11 +1189,13 @@ async function renderSwimCompareWindow() {
 }
 
 async function openSwimCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'swims') {
     toast('Choose 2–4 swims to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
   const stroke = els.compareStroke?.value || '0';
 
   const win = window.open('', '_blank', 'width=1500,height=950');
@@ -2175,6 +2182,8 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          activity.summary = buildActivitySummary(activity);
+          activity.detailLoaded = true;
           rawActivityFiles.set(activity.id, raw);
           added.push(activity);
         }
@@ -2212,6 +2221,10 @@ function loadDemo() {
     if (!demos.length) {
       toast('Demo activities are already loaded', 'info');
       return;
+    }
+    for (const activity of demos) {
+      activity.summary = buildActivitySummary(activity);
+      activity.detailLoaded = true;
     }
     addActivities(demos);
     toast(`Loaded ${demos.length} demo activities`, 'success');
@@ -2452,6 +2465,24 @@ function missingSnapshotActivities(snapshot) {
   return snapshotActivities(snapshot).filter((entry) => !loaded.has(entry.key));
 }
 
+function summarySnapshotEntries(snapshot) {
+  return snapshotActivities(snapshot)
+    .filter((entry) => entry.summary && typeof entry.summary === 'object');
+}
+
+function restoreSummaryActivities(snapshot) {
+  const loaded = new Set(state.activities.map(activityKey));
+  const seen = new Set();
+  const added = [];
+  for (const entry of summarySnapshotEntries(snapshot)) {
+    if (loaded.has(entry.key) || seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    added.push(activityFromSummary(entry, `summary:${entry.key}`));
+  }
+  if (added.length) addActivities(added);
+  return added.length;
+}
+
 function cacheFileName(entry, cacheId) {
   const dot = cacheId.lastIndexOf('.');
   const extension = dot >= 0 ? cacheId.slice(dot).toLowerCase() : '';
@@ -2473,6 +2504,8 @@ function addRestoredParsed(parsedList, entries, fileName, buffer, loadedKeys, ad
       name: entry.name || undefined,
     });
     activity.cache = entry.cache || null;
+    activity.summary = entry.summary || buildActivitySummary(activity);
+    activity.detailLoaded = true;
     rawActivityFiles.set(activity.id, raw);
     loadedKeys.add(sourceName);
     added.push(activity);
@@ -2529,6 +2562,80 @@ async function restoreComparisonActivities(missingEntries) {
   return added.length;
 }
 
+async function ensureFocusActivities(activities) {
+  const missing = activities.filter((activity) => !activity.detailLoaded);
+  if (!missing.length) return activities;
+  if (state.busy) {
+    toast('Wait for the current import or restore to finish', 'warn');
+    return null;
+  }
+
+  state.busy = true;
+  setComparisonButtons();
+  try {
+    let index = 0;
+    for (const activity of missing) {
+      setProgress(`Loading details ${++index}/${missing.length} · ${activity.name}`);
+      const key = activityKey(activity);
+      let buffer = null;
+      let fileName = key;
+
+      if (activity.cache) {
+        try {
+          buffer = await fetchActivityFile(activity.cache);
+          fileName = cacheFileName({ key }, activity.cache);
+        } catch (error) {
+          console.warn(`Cached file for ${key} unavailable`, error);
+        }
+      }
+      if (!buffer) {
+        const response = await fetch(new URL(
+          `data/activities/${encodeURIComponent(key)}`,
+          document.baseURI,
+        ));
+        if (!response.ok) throw new Error(`Could not find ${key} in data/activities`);
+        buffer = await response.arrayBuffer();
+        fileName = key;
+      }
+
+      const parsedList = await parseFileBuffer(buffer, fileName);
+      const target = activity.sourceName || key;
+      const parsed = parsedList.find(
+        (item) => (item.sourceName || fileName) === target,
+      ) || (parsedList.length === 1 ? parsedList[0] : null);
+      if (!parsed) throw new Error(`Could not find ${key} inside ${fileName}`);
+
+      const full = normalizeActivity(parsed, {
+        sourceName: target,
+        sourceKey: activity.sourceKey || undefined,
+        name: activity.name,
+      });
+      full.id = activity.id;
+      full.cache = activity.cache || null;
+      full.summary = activity.summary || null;
+      full.detailLoaded = true;
+      // Keep the row/chart styling assigned when the summary was added.
+      full.color = activity.color;
+      full.colorIndex = activity.colorIndex;
+      full.dash = Array.isArray(activity.dash) ? [...activity.dash] : [];
+      const position = state.activities.findIndex((item) => item.id === activity.id);
+      if (position >= 0) state.activities[position] = full;
+      rawActivityFiles.set(full.id, { name: fileName, buffer });
+    }
+    refresh({ resetChart: true });
+    return activities
+      .map((activity) => state.activities.find((item) => item.id === activity.id))
+      .filter(Boolean);
+  } catch (error) {
+    toast(error.message || 'Could not load activity details', 'error');
+    return null;
+  } finally {
+    state.busy = false;
+    setProgress('');
+    setComparisonButtons();
+  }
+}
+
 async function loadSelectedComparison() {
   const slug = els.comparisonSelect?.value || '';
   if (!slug) return;
@@ -2541,9 +2648,14 @@ async function loadSelectedComparison() {
   try {
     const comparison = await fetchComparison(slug);
     pendingComparison = null;
+    restoreSummaryActivities(comparison.state);
     let resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     if (resolved.missing.length) {
-      await restoreComparisonActivities(missingSnapshotActivities(comparison.state));
+      const fallbackEntries = missingSnapshotActivities(comparison.state)
+        .filter((entry) => !entry.summary);
+      if (fallbackEntries.length) {
+        await restoreComparisonActivities(fallbackEntries);
+      }
       resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     }
     if (resolved.missing.length || !resolved.baselineId) {

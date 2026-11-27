@@ -62,6 +62,29 @@ test('comparison state: restore reports missing files and maps ids', () => {
   assert.equal(none.baselineId, null);
 });
 
+test('comparison state: snapshot carries an activity summary', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities: [{
+      id: 'a',
+      sourceName: 'a.fit',
+      name: 'A',
+      sport: 'running',
+      date: '2026-11-27T10:00:00.000Z',
+      stats: { distance: 10000, duration: 3600 },
+      channels: { hr: true },
+      samples: [],
+      laps: [],
+    }],
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { xMode: 'time', smoothing: 0, metrics: new Set(['hr']) },
+  });
+
+  assert.equal(snapshot.activities[0].summary.stats.distance, 10000);
+  assert.equal(snapshot.activities[0].summary.sport, 'running');
+});
+
 test('comparison state: an explicit null cache id drops a stale cache entry', () => {
   const cacheId = `${'b'.repeat(64)}.fit`;
   const snapshot = buildComparisonSnapshot({

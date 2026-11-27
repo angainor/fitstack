@@ -365,10 +365,6 @@ button {
   background: rgba(148, 163, 184, 0.055);
 }
 
-.activity-row.is-hidden {
-  opacity: 0.5;
-}
-
 .activity-visibility,
 .activity-remove {
   appearance: none;
@@ -869,10 +865,6 @@ button {
   box-shadow: inset 3px 0 0 rgba(77, 171, 247, 0.7);
 }
 
-.stats-table tbody tr.is-hidden {
-  opacity: 0.5;
-}
-
 .stat-activity {
   min-width: 270px;
   max-width: 360px;
@@ -913,6 +905,20 @@ button {
   place-items: center;
   cursor: pointer;
   flex: none;
+}
+
+.row-visibility {
+  transition: color 0.12s, opacity 0.12s;
+}
+
+.row-visibility[aria-pressed="false"] {
+  color: var(--muted-2);
+  opacity: 0.6;
+}
+
+.row-visibility[aria-pressed="false"]:hover {
+  opacity: 1;
+  color: var(--text);
 }
 
 .row-visibility:hover,
@@ -6562,6 +6568,7 @@ function mean(values) {
  * time do not inflate it.
  */
 function buildSwimSummary(activity) {
+  if (activity?.summaryOnly && activity.swimSummary) return activity.swimSummary;
   const laps = activity?.laps || [];
   const distanceLaps = laps.filter(
     (lap) => Number.isFinite(lap.distance) && lap.distance > 0,
@@ -11307,9 +11314,75 @@ async function fetchActivityFile(fileId) {
 
 return { fetchComparisons, fetchComparison, saveComparison, lookupActivityFiles, deleteComparison, cacheActivityFile, fetchActivityFile };
 })();
+const __mod_js_activity_summary_js = (() => {
+const { sportLabel } = __mod_js_model_js;
+const { buildSwimSummary } = __mod_js_swim_js;
+
+
+// Small, JSON-safe view of an activity for the main table. Full samples and
+// laps stay out of saved comparisons; they are fetched only when a focus
+// window needs them.
+function buildActivitySummary(activity) {
+  const stats = activity?.stats && typeof activity.stats === 'object'
+    ? { ...activity.stats } : {};
+  const channels = activity?.channels && typeof activity.channels === 'object'
+    ? { ...activity.channels } : {};
+  const session = activity?.session && typeof activity.session === 'object'
+    ? { ...activity.session } : null;
+
+  return {
+    version: 1,
+    sourceKey: activity?.sourceKey || null,
+    name: activity?.name || '',
+    sport: activity?.sport || null,
+    sportLabel: activity?.sportLabel || (activity?.sport ? sportLabel(activity.sport) : ''),
+    date: activity?.date || null,
+    stats,
+    distanceSource: activity?.distanceSource || null,
+    channels,
+    poolLength: Number.isFinite(activity?.poolLength) ? activity.poolLength : null,
+    session,
+    swimSummary: activity?.sport === 'swimming' ? buildSwimSummary(activity) : null,
+    hasSamples: Array.isArray(activity?.samples) && activity.samples.length > 0,
+  };
+}
+
+function activityFromSummary(entry, id = `summary:${entry.key}`) {
+  const summary = entry?.summary && typeof entry.summary === 'object'
+    ? entry.summary : {};
+  const sport = summary.sport || null;
+  return {
+    id,
+    sourceKey: summary.sourceKey || entry.key,
+    sourceName: entry.key,
+    archiveName: null,
+    name: entry.name || summary.name || entry.key,
+    sport,
+    sportLabel: summary.sportLabel || (sport ? sportLabel(sport) : ''),
+    date: summary.date || null,
+    samples: [],
+    laps: [],
+    session: summary.session ? { ...summary.session } : null,
+    poolLength: Number.isFinite(summary.poolLength) ? summary.poolLength : null,
+    stats: summary.stats ? { ...summary.stats } : {},
+    distanceSource: summary.distanceSource || 'none',
+    channels: summary.channels ? { ...summary.channels } : {},
+    warnings: [],
+    cache: entry.cache || null,
+    summary,
+    summaryOnly: true,
+    detailLoaded: false,
+    swimSummary: summary.swimSummary || null,
+  };
+}
+
+return { buildActivitySummary, activityFromSummary };
+})();
 const __mod_js_comparison_state_js = (() => {
+const { buildActivitySummary } = __mod_js_activity_summary_js;
 // Snapshot and restore the visible comparison state. Activity keys are the
 // source filenames so a saved set can be matched after reloading the folder.
+
 
 function activityKey(activity) {
   return String(activity?.sourceName || activity?.name || activity?.id || '');
@@ -11338,6 +11411,11 @@ function buildComparisonSnapshot({
         ? cacheById.get(activity.id)
         : activity.cache;
       if (cache) entry.cache = cache;
+      const summary = activity.summary
+        || (activity.stats || activity.date || activity.samples
+          ? buildActivitySummary(activity)
+          : null);
+      if (summary) entry.summary = summary;
       return entry;
     }),
     visible: keysFor(visible),
@@ -11437,9 +11515,11 @@ const { loadWorkoutData, saveWorkoutAttachment } = __mod_js_workout_api_js;
 const { initWorkoutEditor } = __mod_js_workout_editor_js;
 const { cacheActivityFile, deleteComparison, fetchActivityFile, fetchComparison, fetchComparisons, lookupActivityFiles, saveComparison } = __mod_js_comparison_api_js;
 const { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot } = __mod_js_comparison_state_js;
+const { activityFromSummary, buildActivitySummary } = __mod_js_activity_summary_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
 
 
 
@@ -12431,11 +12511,13 @@ async function renderRunCompareWindow() {
 }
 
 async function openRunCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'runs') {
     toast('Choose 2–4 runs to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
 
   const win = window.open('', '_blank', 'width=1500,height=950');
   if (!win) {
@@ -12490,11 +12572,13 @@ async function renderBikeCompareWindow() {
 }
 
 async function openBikeCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'bikes') {
     toast('Choose 2–4 bikes to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
 
   const win = window.open('', '_blank', 'width=1500,height=950');
   if (!win) {
@@ -12595,11 +12679,13 @@ async function renderSwimCompareWindow() {
 }
 
 async function openSwimCompare() {
-  const selected = getCompareActivities();
+  let selected = getCompareActivities();
   if (compareMode(selected) !== 'swims') {
     toast('Choose 2–4 swims to compare', 'warn');
     return;
   }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
   const stroke = els.compareStroke?.value || '0';
 
   const win = window.open('', '_blank', 'width=1500,height=950');
@@ -13586,6 +13672,8 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          activity.summary = buildActivitySummary(activity);
+          activity.detailLoaded = true;
           rawActivityFiles.set(activity.id, raw);
           added.push(activity);
         }
@@ -13623,6 +13711,10 @@ function loadDemo() {
     if (!demos.length) {
       toast('Demo activities are already loaded', 'info');
       return;
+    }
+    for (const activity of demos) {
+      activity.summary = buildActivitySummary(activity);
+      activity.detailLoaded = true;
     }
     addActivities(demos);
     toast(`Loaded ${demos.length} demo activities`, 'success');
@@ -13863,6 +13955,24 @@ function missingSnapshotActivities(snapshot) {
   return snapshotActivities(snapshot).filter((entry) => !loaded.has(entry.key));
 }
 
+function summarySnapshotEntries(snapshot) {
+  return snapshotActivities(snapshot)
+    .filter((entry) => entry.summary && typeof entry.summary === 'object');
+}
+
+function restoreSummaryActivities(snapshot) {
+  const loaded = new Set(state.activities.map(activityKey));
+  const seen = new Set();
+  const added = [];
+  for (const entry of summarySnapshotEntries(snapshot)) {
+    if (loaded.has(entry.key) || seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    added.push(activityFromSummary(entry, `summary:${entry.key}`));
+  }
+  if (added.length) addActivities(added);
+  return added.length;
+}
+
 function cacheFileName(entry, cacheId) {
   const dot = cacheId.lastIndexOf('.');
   const extension = dot >= 0 ? cacheId.slice(dot).toLowerCase() : '';
@@ -13884,6 +13994,8 @@ function addRestoredParsed(parsedList, entries, fileName, buffer, loadedKeys, ad
       name: entry.name || undefined,
     });
     activity.cache = entry.cache || null;
+    activity.summary = entry.summary || buildActivitySummary(activity);
+    activity.detailLoaded = true;
     rawActivityFiles.set(activity.id, raw);
     loadedKeys.add(sourceName);
     added.push(activity);
@@ -13940,6 +14052,80 @@ async function restoreComparisonActivities(missingEntries) {
   return added.length;
 }
 
+async function ensureFocusActivities(activities) {
+  const missing = activities.filter((activity) => !activity.detailLoaded);
+  if (!missing.length) return activities;
+  if (state.busy) {
+    toast('Wait for the current import or restore to finish', 'warn');
+    return null;
+  }
+
+  state.busy = true;
+  setComparisonButtons();
+  try {
+    let index = 0;
+    for (const activity of missing) {
+      setProgress(`Loading details ${++index}/${missing.length} · ${activity.name}`);
+      const key = activityKey(activity);
+      let buffer = null;
+      let fileName = key;
+
+      if (activity.cache) {
+        try {
+          buffer = await fetchActivityFile(activity.cache);
+          fileName = cacheFileName({ key }, activity.cache);
+        } catch (error) {
+          console.warn(`Cached file for ${key} unavailable`, error);
+        }
+      }
+      if (!buffer) {
+        const response = await fetch(new URL(
+          `data/activities/${encodeURIComponent(key)}`,
+          document.baseURI,
+        ));
+        if (!response.ok) throw new Error(`Could not find ${key} in data/activities`);
+        buffer = await response.arrayBuffer();
+        fileName = key;
+      }
+
+      const parsedList = await parseFileBuffer(buffer, fileName);
+      const target = activity.sourceName || key;
+      const parsed = parsedList.find(
+        (item) => (item.sourceName || fileName) === target,
+      ) || (parsedList.length === 1 ? parsedList[0] : null);
+      if (!parsed) throw new Error(`Could not find ${key} inside ${fileName}`);
+
+      const full = normalizeActivity(parsed, {
+        sourceName: target,
+        sourceKey: activity.sourceKey || undefined,
+        name: activity.name,
+      });
+      full.id = activity.id;
+      full.cache = activity.cache || null;
+      full.summary = activity.summary || null;
+      full.detailLoaded = true;
+      // Keep the row/chart styling assigned when the summary was added.
+      full.color = activity.color;
+      full.colorIndex = activity.colorIndex;
+      full.dash = Array.isArray(activity.dash) ? [...activity.dash] : [];
+      const position = state.activities.findIndex((item) => item.id === activity.id);
+      if (position >= 0) state.activities[position] = full;
+      rawActivityFiles.set(full.id, { name: fileName, buffer });
+    }
+    refresh({ resetChart: true });
+    return activities
+      .map((activity) => state.activities.find((item) => item.id === activity.id))
+      .filter(Boolean);
+  } catch (error) {
+    toast(error.message || 'Could not load activity details', 'error');
+    return null;
+  } finally {
+    state.busy = false;
+    setProgress('');
+    setComparisonButtons();
+  }
+}
+
 async function loadSelectedComparison() {
   const slug = els.comparisonSelect?.value || '';
   if (!slug) return;
@@ -13952,9 +14138,14 @@ async function loadSelectedComparison() {
   try {
     const comparison = await fetchComparison(slug);
     pendingComparison = null;
+    restoreSummaryActivities(comparison.state);
     let resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     if (resolved.missing.length) {
-      await restoreComparisonActivities(missingSnapshotActivities(comparison.state));
+      const fallbackEntries = missingSnapshotActivities(comparison.state)
+        .filter((entry) => !entry.summary);
+      if (fallbackEntries.length) {
+        await restoreComparisonActivities(fallbackEntries);
+      }
       resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     }
     if (resolved.missing.length || !resolved.baselineId) {
