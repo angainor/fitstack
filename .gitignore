@@ -26,13 +26,15 @@ htmlcov/
 /data/demo/
 
 # ---------------------------------------------------------------------------
-# Personal saved comparisons and workouts
+# Personal saved comparisons, workouts and athlete profile
 # Keep the empty folders so the server has somewhere to write.
 # ---------------------------------------------------------------------------
 comparisons/*
 !comparisons/.gitkeep
 workouts/*
 !workouts/.gitkeep
+profile/*
+!profile/.gitkeep
 
 # ---------------------------------------------------------------------------
 # Credentials and tokens

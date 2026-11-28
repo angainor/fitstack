@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Athlete — FitStack</title>
+  <script>
+    (() => {
+      try {
+        const requested = new URLSearchParams(window.location.search).get('theme');
+        const stored = localStorage.getItem('overlay-theme');
+        const theme = requested === 'light' || requested === 'dark'
+          ? requested
+          : (stored === 'light' || stored === 'dark'
+            ? stored
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light' : 'dark'));
+        document.documentElement.dataset.theme = theme;
+        if (requested === 'light' || requested === 'dark') {
+          localStorage.setItem('overlay-theme', requested);
+        }
+      } catch (_) {
+        // Keep the dark default.
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/workouts.css">
+  <link rel="stylesheet" href="css/athlete.css">
+</head>
+<body class="workouts-page athlete-page">
+  <div class="workouts-shell">
+    <header class="workouts-header">
+      <div>
+        <p class="eyebrow">FitStack · Athlete</p>
+        <h1>Athlete profile</h1>
+        <p class="sub">Personal details and dated maximum-heart-rate values.
+          Max HR is interpolated linearly between saved dates and used as the
+          effort denominator for training metrics.</p>
+      </div>
+      <a id="back-to-overlay" class="btn" href="overlay.html">Back to FitStack</a>
+    </header>
+
+    <main class="athlete-grid">
+      <section class="workouts-editor athlete-panel">
+        <form id="athlete-form" novalidate>
+          <div class="athlete-section">
+            <div class="intervals-head">
+              <h2>Personal details</h2>
+            </div>
+            <div class="athlete-fields">
+              <label class="field">
+                <span>Display name</span>
+                <input id="athlete-name" type="text" maxlength="80" autocomplete="name"
+                  placeholder="Your name">
+              </label>
+              <label class="field">
+                <span>Date of birth</span>
+                <input id="athlete-birth-date" type="date">
+              </label>
+              <label class="field">
+                <span>Sex</span>
+                <select id="athlete-sex">
+                  <option value="">Not set</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Weight (kg)</span>
+                <input id="athlete-weight" type="number" min="20" max="300" step="0.1"
+                  inputmode="decimal" placeholder="e.g. 68.5">
+              </label>
+              <label class="field">
+                <span>Resting HR (bpm)</span>
+                <input id="athlete-resting-hr" type="number" min="30" max="120" step="1"
+                  inputmode="numeric" placeholder="e.g. 48">
+              </label>
+            </div>
+          </div>
+
+          <div class="athlete-section">
+            <div class="intervals-head">
+              <h2>Max heart rate history</h2>
+              <button id="add-max-hr" class="btn btn-sm" type="button">Add dated value</button>
+            </div>
+            <p class="muted small">Add a value whenever your max HR changes.
+              Values are interpolated between dates; before the first and after
+              the last entry the nearest value is used.</p>
+            <div id="max-hr-rows" class="max-hr-rows"></div>
+            <p id="max-hr-preview" class="athlete-preview"></p>
+          </div>
+
+          <div class="editor-actions">
+            <button class="btn btn-primary" type="submit">Save profile</button>
+          </div>
+          <p id="athlete-status" class="editor-status" role="status"></p>
+          <p id="profile-api-note" class="muted small"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'overlay-athlete-profile-v1';
+      const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+      const SEX_VALUES = new Set(['', 'female', 'male', 'other']);
+      const MAX_HR_MIN = 100;
+      const MAX_HR_MAX = 250;
+
+      const els = {
+        form: document.querySelector('#athlete-form'),
+        name: document.querySelector('#athlete-name'),
+        birthDate: document.querySelector('#athlete-birth-date'),
+        sex: document.querySelector('#athlete-sex'),
+        weight: document.querySelector('#athlete-weight'),
+        restingHr: document.querySelector('#athlete-resting-hr'),
+        rows: document.querySelector('#max-hr-rows'),
+        addMaxHr: document.querySelector('#add-max-hr'),
+        preview: document.querySelector('#max-hr-preview'),
+        status: document.querySelector('#athlete-status'),
+        note: document.querySelector('#profile-api-note'),
+      };
+
+      const emptyProfile = () => ({
+        name: '',
+        birthDate: '',
+        sex: '',
+        weightKg: null,
+        restingHr: null,
+        maxHrHistory: [],
+      });
+
+      const today = () => new Date().toISOString().slice(0, 10);
+
+      function setStatus(message, isError = false) {
+        if (!els.status) return;
+        els.status.textContent = message || '';
+        els.status.classList.toggle('is-error', Boolean(isError));
+      }
+
+      function parseIsoDate(value, label, optional = false) {
+        const text = String(value || '').trim();
+        if (!text && optional) return '';
+        if (!ISO_DATE.test(text)) throw new Error(`${label} must be a valid date`);
+        const [year, month, day] = text.split('-').map(Number);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        if (date.getUTCFullYear() !== year
+          || date.getUTCMonth() !== month - 1
+          || date.getUTCDate() !== day) {
+          throw new Error(`${label} must be a valid date`);
+        }
+        return text;
+      }
+
+      function parseOptionalNumber(value, label, min, max) {
+        const text = String(value ?? '').trim();
+        if (!text) return null;
+        if (!/^\d+(?:\.\d+)?$/.test(text)) {
+          throw new Error(`${label} must be a number`);
+        }
+        const number = Number(text);
+        if (!Number.isFinite(number) || number < min || number > max) {
+          throw new Error(`${label} must be between ${min} and ${max}`);
+        }
+        return number;
+      }
+
+      function normalizeProfile(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw new Error('Profile data must be an object');
+        }
+        const name = String(raw.name || '').trim();
+        if (name.length > 80) throw new Error('Display name must be 80 characters or fewer');
+        const birthDate = parseIsoDate(raw.birthDate, 'Date of birth', true);
+        const sex = String(raw.sex || '').toLowerCase();
+        if (!SEX_VALUES.has(sex)) throw new Error('Sex must be female, male, other or not set');
+        const weightKg = parseOptionalNumber(raw.weightKg, 'Weight', 20, 300);
+        const restingHr = parseOptionalNumber(raw.restingHr, 'Resting HR', 30, 120);
+        const history = [];
+        for (const entry of Array.isArray(raw.maxHrHistory) ? raw.maxHrHistory : []) {
+          if (!entry || typeof entry !== 'object') continue;
+          const date = parseIsoDate(entry.date, 'Max HR date');
+          const maxHr = Number(entry.maxHr);
+          if (!Number.isFinite(maxHr)
+            || maxHr < MAX_HR_MIN
+            || maxHr > MAX_HR_MAX) {
+            throw new Error(`Max HR must be between ${MAX_HR_MIN} and ${MAX_HR_MAX} bpm`);
+          }
+          history.push({ date, maxHr: Math.round(maxHr) });
+        }
+        history.sort((a, b) => a.date.localeCompare(b.date));
+        const byDate = new Map(history.map((entry) => [entry.date, entry]));
+        return {
+          name,
+          birthDate,
+          sex,
+          weightKg,
+          restingHr,
+          maxHrHistory: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+        };
+      }
+
+      function dayNumber(date) {
+        const [year, month, day] = date.split('-').map(Number);
+        return Date.UTC(year, month - 1, day) / 86400000;
+      }
+
+      function maxHrAt(profile, date) {
+        const entries = profile.maxHrHistory || [];
+        if (!entries.length) return null;
+        const target = dayNumber(date);
+        if (target <= dayNumber(entries[0].date)) return entries[0].maxHr;
+        const last = entries[entries.length - 1];
+        if (target >= dayNumber(last.date)) return last.maxHr;
+        for (let index = 1; index < entries.length; index += 1) {
+          const next = entries[index];
+          const previous = entries[index - 1];
+          const start = dayNumber(previous.date);
+          const end = dayNumber(next.date);
+          if (target <= end) {
+            const fraction = end > start ? (target - start) / (end - start) : 0;
+            return previous.maxHr + fraction * (next.maxHr - previous.maxHr);
+          }
+        }
+        return last.maxHr;
+      }
+
+      function formatBpm(value) {
+        return Number.isInteger(value) ? `${value} bpm` : `${value.toFixed(1)} bpm`;
+      }
+
+      function createHistoryRow(entry = {}) {
+        const row = document.createElement('div');
+        row.className = 'max-hr-row';
+
+        const dateField = document.createElement('label');
+        dateField.className = 'field';
+        const dateLabel = document.createElement('span');
+        dateLabel.textContent = 'Effective date';
+        const dateInput = document.createElement('input');
+        dateInput.type = 'date';
+        dateInput.className = 'max-hr-date';
+        dateInput.value = entry.date || '';
+        dateField.append(dateLabel, dateInput);
+
+        const hrField = document.createElement('label');
+        hrField.className = 'field';
+        const hrLabel = document.createElement('span');
+        hrLabel.textContent = 'Max HR (bpm)';
+        const hrInput = document.createElement('input');
+        hrInput.type = 'number';
+        hrInput.className = 'max-hr-value';
+        hrInput.min = String(MAX_HR_MIN);
+        hrInput.max = String(MAX_HR_MAX);
+        hrInput.step = '1';
+        hrInput.inputMode = 'numeric';
+        hrInput.placeholder = 'e.g. 190';
+        hrInput.value = entry.maxHr ?? '';
+        hrField.append(hrLabel, hrInput);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-danger btn-sm max-hr-remove';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove max HR entry');
+        remove.addEventListener('click', () => {
+          row.remove();
+          updatePreview();
+        });
+
+        row.append(dateField, hrField, remove);
+        return row;
+      }
+
+      function readHistoryRows() {
+        const entries = [];
+        for (const row of els.rows.querySelectorAll('.max-hr-row')) {
+          const date = row.querySelector('.max-hr-date')?.value || '';
+          const value = row.querySelector('.max-hr-value')?.value || '';
+          if (!date && !value) continue;
+          if (!date || !value) {
+            throw new Error('Every max-HR row needs both a date and a value');
+          }
+          entries.push({ date, maxHr: value });
+        }
+        return entries;
+      }
+
+      function readForm() {
+        return normalizeProfile({
+          name: els.name.value,
+          birthDate: els.birthDate.value,
+          sex: els.sex.value,
+          weightKg: els.weight.value,
+          restingHr: els.restingHr.value,
+          maxHrHistory: readHistoryRows(),
+        });
+      }
+
+      function renderProfile(profile) {
+        els.name.value = profile.name;
+        els.birthDate.value = profile.birthDate;
+        els.sex.value = profile.sex;
+        els.weight.value = profile.weightKg ?? '';
+        els.restingHr.value = profile.restingHr ?? '';
+        els.rows.replaceChildren();
+        const history = profile.maxHrHistory.length
+          ? profile.maxHrHistory
+          : [{ date: '', maxHr: '' }];
+        for (const entry of history) {
+          els.rows.append(createHistoryRow(entry));
+        }
+        updatePreview();
+      }
+
+      function updatePreview() {
+        if (!els.preview) return;
+        try {
+          const profile = readForm();
+          const value = maxHrAt(profile, today());
+          els.preview.textContent = value === null
+            ? 'No max-HR values saved yet.'
+            : `Max HR on ${today()}: ${formatBpm(value)} (interpolated)`;
+        } catch {
+          els.preview.textContent = 'Max HR preview unavailable until the values are valid.';
+        }
+      }
+
+      function parseStoredProfile(raw) {
+        if (!raw) return null;
+        try {
+          return normalizeProfile(JSON.parse(raw));
+        } catch {
+          return null;
+        }
+      }
+
+      async function loadProfile() {
+        let serverProfile = null;
+        let server = false;
+        if (location.protocol === 'http:' || location.protocol === 'https:') {
+          try {
+            const response = await fetch('api/profile', {
+              headers: { Accept: 'application/json' },
+              cache: 'no-store',
+            });
+            if (response.ok) {
+              const payload = await response.json();
+              if (payload && payload.profile) {
+                serverProfile = normalizeProfile(payload.profile);
+                server = true;
+              }
+            }
+          } catch {
+            server = false;
+          }
+        }
+        const localProfile = parseStoredProfile(localStorage.getItem(STORAGE_KEY));
+        const profile = serverProfile || localProfile || emptyProfile();
+        renderProfile(profile);
+        if (server) {
+          els.note.textContent = 'Saved in profile/athlete.json on the local server.';
+        } else {
+          els.note.textContent = 'Saved in this browser.';
+        }
+        return { profile, server };
+      }
+
+      let server = false;
+
+      async function saveProfile(event) {
+        event.preventDefault();
+        setStatus('');
+        let profile;
+        try {
+          profile = readForm();
+        } catch (error) {
+          setStatus(error.message, true);
+          return;
+        }
+
+        if (server) {
+          try {
+            const response = await fetch('api/profile', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ profile }),
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              throw new Error(payload.error || `Profile API error (${response.status})`);
+            }
+            profile = normalizeProfile(payload.profile || profile);
+            els.note.textContent = 'Saved in profile/athlete.json on the local server.';
+          } catch (error) {
+            setStatus(`Could not save to the local server: ${error.message}`, true);
+            return;
+          }
+        }
+
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+        } catch {
+          if (!server) {
+            setStatus('Could not save the profile in this browser.', true);
+            return;
+          }
+        }
+
+        renderProfile(profile);
+        setStatus('Profile saved.');
+      }
+
+      els.addMaxHr.addEventListener('click', () => {
+        els.rows.append(createHistoryRow({ date: today(), maxHr: '' }));
+        updatePreview();
+        els.rows.querySelector('.max-hr-row:last-child .max-hr-value')?.focus();
+      });
+      els.rows.addEventListener('input', updatePreview);
+      els.rows.addEventListener('change', updatePreview);
+      els.form.addEventListener('submit', saveProfile);
+
+      loadProfile().then(({ server: detected }) => {
+        server = detected;
+        document.body.dataset.editorReady = '1';
+      }).catch((error) => {
+        renderProfile(emptyProfile());
+        els.note.textContent = 'Saved in this browser.';
+        setStatus(`Could not read the saved profile: ${error.message}`, true);
+        document.body.dataset.editorReady = '1';
+      });
+
+      const back = document.querySelector('#back-to-overlay');
+      if (back) {
+        back.addEventListener('click', (event) => {
+          if (window.opener && !window.opener.closed) {
+            event.preventDefault();
+            window.opener.focus();
+            window.close();
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

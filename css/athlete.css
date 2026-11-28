@@ -1,0 +1,84 @@
+.athlete-grid {
+  display: block;
+  margin-top: 22px;
+}
+
+.athlete-panel {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.athlete-section + .athlete-section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.athlete-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.athlete-fields .field {
+  margin: 0;
+}
+
+.athlete-page .field select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.max-hr-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+
+.max-hr-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(130px, .8fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.max-hr-row .field {
+  margin: 0;
+}
+
+.max-hr-row .btn {
+  min-width: 32px;
+  padding: 6px 9px;
+}
+
+.athlete-preview {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.athlete-page .editor-actions {
+  justify-content: flex-start;
+}
+
+.athlete-page #profile-api-note {
+  margin: 8px 0 0;
+}
+
+@media (max-width: 600px) {
+  .max-hr-row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .max-hr-row .field:first-child {
+    grid-column: 1 / -1;
+  }
+}

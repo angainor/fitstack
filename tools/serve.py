@@ -18,7 +18,10 @@ ATTACHMENTS = WORKOUTS / "attachments.json"
 COMPARISONS = ROOT / "comparisons"
 ACTIVITIES = ROOT / "data" / "activities"
 ACTIVITY_CACHE = ROOT / "data" / "activity-cache"
+PROFILE = ROOT / "profile"
+PROFILE_FILE = PROFILE / "athlete.json"
 INTERVAL_TYPES = {"warmup", "work", "recovery", "cooldown", "rest"}
+SEX_VALUES = {"", "female", "male", "other"}
 CACHE_ID_RE = re.compile(r"^[0-9a-f]{64}\.(?:fit|tcx|gpx|zip)$")
 MAX_BODY = 32 * 1024 * 1024
 MAX_ACTIVITY_FILE = 50 * 1024 * 1024
@@ -87,6 +90,99 @@ def normalize_template(payload: object) -> dict:
     if len(intervals) > 100:
         raise ValueError("A template can have at most 100 intervals")
     return {"name": name, "intervals": [normalize_entry(entry) for entry in intervals]}
+
+
+def default_profile() -> dict:
+    return {
+        "name": "",
+        "birthDate": "",
+        "sex": "",
+        "weightKg": None,
+        "restingHr": None,
+        "maxHrHistory": [],
+    }
+
+
+def normalize_profile_date(value: object, label: str, optional: bool = False) -> str:
+    text = str(value or "").strip()
+    if not text and optional:
+        return ""
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a valid date") from exc
+    if parsed.date().isoformat() != text:
+        raise ValueError(f"{label} must be a valid date")
+    return text
+
+
+def normalize_profile_number(
+    value: object,
+    label: str,
+    minimum: float,
+    maximum: float,
+) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a number")
+    if value < minimum or value > maximum:
+        raise ValueError(f"{label} must be between {minimum} and {maximum}")
+    return float(value)
+
+
+def normalize_profile(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("Profile must be an object")
+    name = str(payload.get("name", "")).strip()
+    if len(name) > 80:
+        raise ValueError("Display name must be 80 characters or fewer")
+    sex = str(payload.get("sex", "")).lower()
+    if sex not in SEX_VALUES:
+        raise ValueError("Sex must be female, male, other or not set")
+    history = {}
+    raw_history = payload.get("maxHrHistory", [])
+    if not isinstance(raw_history, list):
+        raise ValueError("Max HR history must be a list")
+    if len(raw_history) > 500:
+        raise ValueError("Max HR history has too many entries")
+    for entry in raw_history:
+        if not isinstance(entry, dict):
+            raise ValueError("Each max HR entry must be an object")
+        date = normalize_profile_date(entry.get("date"), "Max HR date")
+        max_hr = entry.get("maxHr")
+        if isinstance(max_hr, bool) or not isinstance(max_hr, (int, float)):
+            raise ValueError("Max HR must be a number")
+        if max_hr < 100 or max_hr > 250:
+            raise ValueError("Max HR must be between 100 and 250 bpm")
+        history[date] = round(float(max_hr))
+    return {
+        "name": name,
+        "birthDate": normalize_profile_date(
+            payload.get("birthDate"), "Date of birth", optional=True
+        ),
+        "sex": sex,
+        "weightKg": normalize_profile_number(
+            payload.get("weightKg"), "Weight", 20, 300
+        ),
+        "restingHr": normalize_profile_number(
+            payload.get("restingHr"), "Resting HR", 30, 120
+        ),
+        "maxHrHistory": [
+            {"date": date, "maxHr": history[date]}
+            for date in sorted(history)
+        ],
+    }
+
+
+def read_profile() -> dict:
+    payload = read_json(PROFILE_FILE, None)
+    if not isinstance(payload, dict):
+        return default_profile()
+    try:
+        return normalize_profile(payload)
+    except ValueError:
+        return default_profile()
 
 
 def read_json(path: Path, default):
@@ -314,6 +410,9 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
         if path == "/api/attachments":
             self.send_json(200, {"attachments": read_attachments()})
             return
+        if path == "/api/profile":
+            self.send_json(200, {"profile": read_profile()})
+            return
         cache_prefix = "/api/activity-cache/"
         if path.startswith(cache_prefix):
             file_id = unquote(path[len(cache_prefix):])
@@ -428,6 +527,13 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
                     attachments.pop(activity_key, None)
                 write_attachments(attachments)
                 self.send_json(200, {"attachments": attachments})
+                return
+            if path == "/api/profile":
+                payload = self.read_body()
+                raw = payload.get("profile") if isinstance(payload, dict) and "profile" in payload else payload
+                normalized = normalize_profile(raw)
+                write_json(PROFILE_FILE, normalized)
+                self.send_json(200, {"profile": normalized})
                 return
             if path == "/api/comparisons":
                 payload = self.read_body()

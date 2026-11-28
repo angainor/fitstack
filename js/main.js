@@ -235,6 +235,8 @@ function applyTheme(theme, { persist = true, recolor = true } = {}) {
   if (themeColor) themeColor.setAttribute('content', normalized === 'dark' ? '#0b0f14' : '#f4f7fb');
   const templatesLink = document.querySelector('[data-templates-link]');
   if (templatesLink) templatesLink.href = `workouts.html?theme=${normalized}`;
+  const athleteLink = document.querySelector('[data-athlete-link]');
+  if (athleteLink) athleteLink.href = `athlete.html?theme=${normalized}`;
   if (persist) {
     try {
       localStorage.setItem(THEME_KEY, normalized);

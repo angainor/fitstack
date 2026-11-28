@@ -2258,6 +2258,8 @@ body.is-workouts-open {
         <span id="progress" class="progress" role="status" aria-live="polite"></span>
         <button class="btn btn-primary" type="button" data-action="add">Add files</button>
         <button class="btn" type="button" data-action="folder">Load folder</button>
+        <a class="btn btn-ghost" href="athlete.html" target="_blank" rel="opener"
+          data-athlete-link>Athlete</a>
         <a class="btn btn-ghost" href="workouts.html" target="_blank" rel="opener"
           data-templates-link>Workouts</a>
         <button class="btn btn-ghost" type="button" data-action="demo">Demo</button>
@@ -12914,6 +12916,8 @@ function applyTheme(theme, { persist = true, recolor = true } = {}) {
   if (themeColor) themeColor.setAttribute('content', normalized === 'dark' ? '#0b0f14' : '#f4f7fb');
   const templatesLink = document.querySelector('[data-templates-link]');
   if (templatesLink) templatesLink.href = `workouts.html?theme=${normalized}`;
+  const athleteLink = document.querySelector('[data-athlete-link]');
+  if (athleteLink) athleteLink.href = `athlete.html?theme=${normalized}`;
   if (persist) {
     try {
       localStorage.setItem(THEME_KEY, normalized);
