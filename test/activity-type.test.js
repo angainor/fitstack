@@ -6,6 +6,7 @@ import {
   activityTypeLabel,
   isIndoorCyclingActivity,
   isOpenWaterActivity,
+  isTrailRunningActivity,
 } from '../js/activity-type.js';
 
 test('activity type: pool and open-water swimming are distinct filter types', () => {
@@ -77,4 +78,40 @@ test('activity type: cycling and indoor cycling are distinct filter types', () =
   assert.equal(activityTypeLabel(summaryOnly), 'Indoor cycling');
   assert.equal(activityTypeKey(metadataOnly), 'cycling:indoor');
   assert.equal(activityTypeLabel(metadataOnly), 'Indoor cycling');
+});
+
+test('activity type: running and trail running are distinct filter types', () => {
+  const road = {
+    sport: 'running',
+    sportLabel: 'Running',
+    session: { subSport: 0 },
+  };
+  const trail = {
+    sport: 'running',
+    sportLabel: 'Running',
+    session: { subSport: 3 },
+  };
+  const summaryOnly = {
+    sport: 'running',
+    sportLabel: 'Running',
+    summary: { session: { subSport: 3 } },
+  };
+  const metadataOnly = {
+    sport: 'trail_running',
+    sportLabel: 'trail running',
+    session: null,
+  };
+
+  assert.equal(isTrailRunningActivity(road), false);
+  assert.equal(activityTypeKey(road), 'running');
+  assert.equal(activityTypeLabel(road), 'Running');
+
+  assert.equal(isTrailRunningActivity(trail), true);
+  assert.equal(activityTypeKey(trail), 'running:trail');
+  assert.equal(activityTypeLabel(trail), 'Trail running');
+
+  assert.equal(activityTypeKey(summaryOnly), 'running:trail');
+  assert.equal(activityTypeLabel(summaryOnly), 'Trail running');
+  assert.equal(activityTypeKey(metadataOnly), 'running:trail');
+  assert.equal(activityTypeLabel(metadataOnly), 'Trail running');
 });

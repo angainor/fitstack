@@ -66,3 +66,7 @@ desktop.ini
 .idea/
 .vscode/
 .qwen/
+
+runalyze/
+COMMIT_MSG.txt
+*png

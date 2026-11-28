@@ -17,14 +17,24 @@ export function isIndoorCyclingActivity(activity) {
   return Number(subSport) === 5 || Number(subSport) === 6;
 }
 
+export function isTrailRunningActivity(activity) {
+  if (activity?.sport === 'trail_running') return true;
+  if (activity?.sport !== 'running') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  return Number(subSport) === 3;
+}
+
 export function activityTypeKey(activity) {
   if (isOpenWaterActivity(activity)) return 'swimming:open-water';
   if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
+  if (isTrailRunningActivity(activity)) return 'running:trail';
   return activity?.sport || 'unknown';
 }
 
 export function activityTypeLabel(activity) {
   if (isOpenWaterActivity(activity)) return 'Open water swimming';
   if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
+  if (isTrailRunningActivity(activity)) return 'Trail running';
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }

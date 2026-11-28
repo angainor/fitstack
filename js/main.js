@@ -6,7 +6,9 @@ import { activityMetadataFromIndex } from './metadata.js';
 import { makeDemoActivities } from './demo.js';
 import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
 import { activityVo2max } from './vo2max.js';
+import { buildVo2maxTrend } from './vo2max-trend.js';
 import { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } from './settings.js';
+import { loadActivityOverrides, applyActivityOverride } from './activity-overrides.js';
 import { OverlayChart, METRICS } from './chart.js';
 import { buildSwimGroups, buildSwimIntervals, buildSwimSummary, isSwimActivity, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } from './swim.js';
 import { buildRunCompareHtml } from './runcompare.js';
@@ -445,6 +447,202 @@ function filteredActivities() {
     });
 }
 
+const TREND_DAY_MS = 86400000;
+
+function trendDayFromDateValue(value) {
+  if (!value) return NaN;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) ? Math.floor(ms / TREND_DAY_MS) : NaN;
+}
+
+function trendDateLabel(day, span) {
+  const date = new Date(day * TREND_DAY_MS);
+  return date.toLocaleDateString(undefined, span > 365
+    ? { month: 'short', year: 'numeric', timeZone: 'UTC' }
+    : { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function trendLineMarkup(samples, step, className, xFor, yFor) {
+  const parts = [];
+  let current = [];
+  const gapLimit = Math.max(1, step * 1.5);
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.value)) {
+      if (current.length > 1) parts.push(current);
+      current = [];
+      continue;
+    }
+    if (current.length && sample.day - current[current.length - 1].day > gapLimit) {
+      if (current.length > 1) parts.push(current);
+      current = [];
+    }
+    current.push(sample);
+  }
+  if (current.length > 1) parts.push(current);
+  return parts.map((part) => `<polyline class="trend-line ${className}" points="`
+    + part.map((sample) => `${xFor(sample.day).toFixed(1)},${yFor(sample.value).toFixed(1)}`)
+      .join(' ')
+    + '"></polyline>').join('');
+}
+
+function renderVo2maxTrend() {
+  const stage = document.querySelector('#vo2max-trend-stage');
+  const box = document.querySelector('#vo2max-trend');
+  if (!stage || !box) return;
+  const running = filteredActivities().filter((activity) => (
+    activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
+  ));
+  const activities = running.filter((activity) => activity.vo2maxActive !== false);
+  const data = buildVo2maxTrend(activities);
+  if (!data.points.length) {
+    stage.hidden = false;
+    box.innerHTML = running.length
+      ? '<p class="trend-empty">No active runs are visible in the selected filters'
+        + ` (${activities.length} active of ${running.length} runs).`
+        + ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button></p>'
+      : '<p class="trend-empty">No running activities with a VO2max value match the table filters.</p>';
+    box.querySelector('[data-clear-trend-range]')?.addEventListener('click', () => {
+      for (const selector of [
+        '#vo2max-trend-date-min', '#vo2max-trend-date-max',
+        '#vo2max-trend-min', '#vo2max-trend-max',
+      ]) {
+        const input = document.querySelector(selector);
+        if (input) input.value = '';
+      }
+      renderVo2maxTrend();
+    });
+    return;
+  }
+
+  const width = 1200;
+  const height = 260;
+  const left = 54;
+  const right = 20;
+  const top = 18;
+  const bottom = 34;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const single = data.maxDay === data.minDay;
+  const dateMinInput = document.querySelector('#vo2max-trend-date-min');
+  const dateMaxInput = document.querySelector('#vo2max-trend-date-max');
+  const customDateMin = trendDayFromDateValue(dateMinInput?.value);
+  const customDateMax = trendDayFromDateValue(dateMaxInput?.value);
+  const hasDateMin = Number.isFinite(customDateMin);
+  const hasDateMax = Number.isFinite(customDateMax);
+  let domainMin = data.minDay - (single ? 15 : 0);
+  let domainMax = data.maxDay + (single ? 15 : 0);
+  if (hasDateMin) {
+    domainMin = customDateMin;
+    if (domainMax <= domainMin) domainMax = domainMin + 1;
+  }
+  if (hasDateMax) {
+    domainMax = customDateMax;
+    if (domainMin >= domainMax) domainMin = domainMax - 1;
+  }
+  const dateSpan = domainMax - domainMin;
+  const xFor = (day) => left
+    + ((day - domainMin) / Math.max(1, dateSpan)) * plotWidth;
+
+  const inView = (point) => point.day >= domainMin && point.day <= domainMax;
+  const dotValues = data.points.filter(inView).map((point) => point.value);
+  const rollingValues = data.rolling
+    .filter(inView)
+    .map((point) => point.value)
+    .filter(Number.isFinite);
+  const values = dotValues.length || rollingValues.length
+    ? [...dotValues, ...rollingValues]
+    : data.points.map((point) => point.value);
+  let yMin = Math.min(...values);
+  let yMax = Math.max(...values);
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+    stage.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  if (yMin === yMax) {
+    yMin -= 1;
+    yMax += 1;
+  } else {
+    const pad = Math.max(0.4, (yMax - yMin) * 0.08);
+    yMin -= pad;
+    yMax += pad;
+  }
+
+  const minInput = document.querySelector('#vo2max-trend-min');
+  const maxInput = document.querySelector('#vo2max-trend-max');
+  const hasMin = Boolean(minInput && minInput.value.trim() !== '');
+  const hasMax = Boolean(maxInput && maxInput.value.trim() !== '');
+  const customMin = hasMin ? Number(minInput.value) : NaN;
+  const customMax = hasMax ? Number(maxInput.value) : NaN;
+  if (hasMin && hasMax && Number.isFinite(customMin) && Number.isFinite(customMax)
+    && customMax > customMin) {
+    yMin = customMin;
+    yMax = customMax;
+  } else {
+    if (hasMin && Number.isFinite(customMin)) {
+      yMin = customMin;
+      if (yMax <= yMin) yMax = yMin + 1;
+    }
+    if (hasMax && Number.isFinite(customMax)) {
+      yMax = customMax;
+      if (yMin >= yMax) yMin = yMax - 1;
+    }
+  }
+  const clipId = 'vo2max-trend-clip';
+  const yFor = (value) => top
+    + ((yMax - value) / Math.max(0.001, yMax - yMin)) * plotHeight;
+
+  const grid = [];
+  const yTicks = 5;
+  for (let index = 0; index < yTicks; index += 1) {
+    const fraction = index / (yTicks - 1);
+    const y = top + fraction * plotHeight;
+    const value = yMax - fraction * (yMax - yMin);
+    grid.push(`<line class="trend-grid-line" x1="${left}" y1="${y.toFixed(1)}"`
+      + ` x2="${width - right}" y2="${y.toFixed(1)}"></line>`);
+    grid.push(`<text class="trend-axis" x="${left - 8}" y="${(y + 3).toFixed(1)}"`
+      + ` text-anchor="end">${value.toFixed(1)}</text>`);
+  }
+  const xTicks = single && !hasDateMin && !hasDateMax ? 1 : 5;
+  for (let index = 0; index < xTicks; index += 1) {
+    const fraction = xTicks === 1 ? 0.5 : index / (xTicks - 1);
+    const day = domainMin + fraction * dateSpan;
+    const x = left + fraction * plotWidth;
+    grid.push(`<line class="trend-grid-line" x1="${x.toFixed(1)}" y1="${top}"`
+      + ` x2="${x.toFixed(1)}" y2="${top + plotHeight}"></line>`);
+    grid.push(`<text class="trend-axis" x="${x.toFixed(1)}"`
+      + ` y="${height - 10}" text-anchor="${xTicks === 1 ? 'middle' : (index === 0 ? 'start' : (index === xTicks - 1 ? 'end' : 'middle'))}">`
+      + `${trendDateLabel(day, dateSpan)}</text>`);
+  }
+
+  const dots = data.points.map((point) => (
+    `<circle class="trend-dot" cx="${xFor(point.day).toFixed(1)}"`
+    + ` cy="${yFor(point.value).toFixed(1)}" r="2.2">`
+    + `<title>${escapeHtml(point.activity.name)} · ${escapeHtml(fmtDate(point.activity.date))}`
+    + ` · ${point.value.toFixed(1)}</title></circle>`
+  )).join('');
+  const rollingLine = trendLineMarkup(
+    data.rolling,
+    data.step,
+    'trend-line-rolling',
+    xFor,
+    yFor,
+  );
+  const legendMarkup = '<div class="trend-legend">'
+    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} runs</span>`
+    + '<span><i class="trend-key trend-key-rolling"></i>30-day average</span>'
+    + '</div>';
+
+  stage.hidden = false;
+  box.innerHTML = `<svg class="trend-svg" viewBox="0 0 ${width} ${height}"`
+    + ` role="img" aria-label="VO2max over time with dots and 30-day average">`
+    + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
+    + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
+    + `<g>${grid.join('')}</g>`
+    + `<g clip-path="url(#${clipId})">${dots}${rollingLine}</g></svg>`
+    + legendMarkup;
+}
+
 const STAT_LABELS = {
   activity: ['Activity'],
   date: ['Date'],
@@ -696,6 +894,7 @@ function openSelectedCompare() {
 }
 
 function updateStats() {
+  renderVo2maxTrend();
   if (!state.activities.length) {
     updateBaselineSelect();
     els.statsSection.hidden = true;
@@ -1047,7 +1246,7 @@ function updateRun() {
       <td class="swim-activity">
         <span class="stat-line">${lineSvg(activity)}<span class="stat-name"
           title="${escapeHtml(activity.name)}">${escapeHtml(activity.name)}</span></span>
-        <span class="stat-sport">${escapeHtml(activity.sportLabel)} ·
+        <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))} ·
           ${escapeHtml(fmtDate(activity.date))}</span>
       </td>
       <td>${escapeHtml(fmtDistance(stats.distance))}</td>
@@ -1349,6 +1548,31 @@ async function recalculateVo2max(settings) {
     if (activity.summary) activity.summary = buildActivitySummary(activity);
   }
   updateStats();
+}
+
+function applyLoadedOverride(activity, athleteProfile, settings) {
+  const applied = applyActivityOverride(activity);
+  if (!applied) return false;
+  if (activity.sport === 'running' && activity.distanceOverrideM != null) {
+    activity.stats.vo2max = activityVo2max(
+      activity,
+      maxHrAt(athleteProfile, activity.date),
+      vo2maxOptions(settings),
+    );
+    if (activity.summary) activity.summary = buildActivitySummary(activity);
+  }
+  return true;
+}
+
+async function applyAllActivityOverrides() {
+  await loadActivityOverrides();
+  const [athleteProfile, { settings }] = await Promise.all([
+    loadAthleteProfile().catch(() => null),
+    loadSettings(),
+  ]);
+  for (const activity of state.activities) {
+    applyLoadedOverride(activity, athleteProfile, settings);
+  }
 }
 
 async function saveSettings(event) {
@@ -2621,6 +2845,7 @@ async function handleFiles(fileList) {
     const metadata = await readIndexMetadata(allFiles);
     const athleteProfile = await loadAthleteProfile();
     const { settings } = await loadSettings();
+    await loadActivityOverrides();
 
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
@@ -2647,6 +2872,7 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          applyLoadedOverride(activity, athleteProfile, settings);
           if (activity.sport === 'running') {
             activity.stats.vo2max = activityVo2max(
               activity,
@@ -3094,6 +3320,7 @@ async function ensureFocusActivities(activities) {
       if (position >= 0) state.activities[position] = full;
       rawActivityFiles.set(full.id, { name: fileName, buffer });
     }
+    await applyAllActivityOverrides();
     refresh({ resetChart: true });
     return activities
       .map((activity) => state.activities.find((item) => item.id === activity.id))
@@ -3130,6 +3357,7 @@ async function loadSelectedComparison() {
       }
       resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     }
+    await applyAllActivityOverrides();
     if (resolved.missing.length || !resolved.baselineId) {
       pendingComparison = { slug, comparison };
       if (els.comparisonName) els.comparisonName.value = comparison.name;
@@ -3228,6 +3456,10 @@ function bindEvents() {
     });
   }
   document.querySelector('#settings-form')?.addEventListener('submit', saveSettings);
+  for (const input of document.querySelectorAll('#vo2max-trend-stage input')) {
+    input.addEventListener('input', renderVo2maxTrend);
+    input.addEventListener('change', renderVo2maxTrend);
+  }
   els.hideAll.addEventListener('click', () => {
     if (!state.activities.length) return;
     const allHidden = state.activities.every(

@@ -63,6 +63,7 @@ test('run comparison: type filters, column toggles and interval lengths', () => 
   assert.match(html, /class="type-badge type-rest"/);
   assert.match(html, /400 m/);
   assert.match(html, /0\.93 m/);
-  assert.match(html, /data-lap-types="warmup,run"/);
+  assert.match(html, /data-lap-types="warmup"/);
+  assert.match(html, /data-lap-types="run"/);
   assert.match(html, /data-lap-type="rest"/);
 });

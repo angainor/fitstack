@@ -1258,6 +1258,126 @@ button {
   padding-bottom: 6px;
 }
 
+.trend-card {
+  margin-top: 18px;
+}
+
+.trend-head {
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trend-ranges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+
+.trend-range {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.trend-range-input {
+  width: 62px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-date-input {
+  width: 116px;
+}
+
+.trend-range-input:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.trend-range-unit {
+  color: var(--muted);
+}
+
+.trend-chart {
+  overflow-x: auto;
+  padding: 4px 10px 10px;
+}
+
+.trend-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 720px;
+}
+
+.trend-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.trend-axis {
+  fill: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-dot {
+  fill: var(--muted-2);
+  stroke: none;
+  opacity: .4;
+}
+
+.trend-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trend-line-rolling {
+  stroke: var(--muted-2);
+}
+
+.trend-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.trend-key {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.trend-key-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.trend-key-rolling {
+  width: 22px;
+  height: 0;
+  border-top: 2px solid var(--muted-2);
+}
+
 .charts {
   display: flex;
   flex-direction: column;
@@ -2453,6 +2573,40 @@ body.is-settings-open {
               <tbody id="stats-body"></tbody>
             </table>
           </div>
+        </section>
+
+        <section id="vo2max-trend-stage" class="card chart-card trend-card" hidden>
+          <div class="card-head trend-head">
+            <div>
+              <h2>VO2max trend</h2>
+              <p class="muted small">One dot per run matching the table filters,
+                with the 30-day duration-weighted average.</p>
+            </div>
+            <div class="trend-ranges">
+              <div class="trend-range" role="group" aria-label="X-axis date limits">
+                <span>X</span>
+                <input id="vo2max-trend-date-min"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Earliest date on the X-axis">
+                <span aria-hidden="true">–</span>
+                <input id="vo2max-trend-date-max"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Latest date on the X-axis">
+              </div>
+              <div class="trend-range" role="group" aria-label="VO2max Y-axis limits">
+                <span>Y</span>
+                <input id="vo2max-trend-min" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="min"
+                  aria-label="VO2max Y-axis minimum">
+                <span aria-hidden="true">–</span>
+                <input id="vo2max-trend-max" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="max"
+                  aria-label="VO2max Y-axis maximum">
+                <span class="trend-range-unit">mL/kg/min</span>
+              </div>
+            </div>
+          </div>
+          <div id="vo2max-trend" class="trend-chart"></div>
         </section>
 
         <section id="chart-stage" class="card chart-card" hidden>
@@ -5314,6 +5468,81 @@ function activityVo2max(activity, maxHr, options = {}) {
 
 return { DEFAULT_ELEVATION_CORRECTION, effectiveVo2max, activityVo2max };
 })();
+const __mod_js_vo2max_trend_js = (() => {
+const DAY_MS = 86400000;
+const DEFAULT_WINDOW_DAYS = 30;
+const MAX_SAMPLE_DAYS = 1800;
+
+function dayOf(ms) {
+  return Math.floor(ms / DAY_MS);
+}
+
+function weightedMean(points, day, windowDays) {
+  let sum = 0;
+  let weight = 0;
+  for (const point of points) {
+    if (point.day < day - windowDays || point.day > day) continue;
+    const w = point.weight;
+    sum += point.value * w;
+    weight += w;
+  }
+  return weight > 0 ? sum / weight : null;
+}
+
+/**
+ * Build the date-ordered VO2max points and the trailing duration-weighted
+ * 30-day average.
+ */
+function buildVo2maxTrend(activities, {
+  windowDays = DEFAULT_WINDOW_DAYS,
+  maxSampleDays = MAX_SAMPLE_DAYS,
+} = {}) {
+  const points = (Array.isArray(activities) ? activities : [])
+    .filter((activity) => activity?.sport === 'running'
+      && Number.isFinite(activity.stats?.vo2max))
+    .map((activity) => {
+      const ms = Date.parse(activity.date);
+      if (!Number.isFinite(ms)) return null;
+      const duration = Number(activity.stats?.duration);
+      return {
+        activity,
+        ms,
+        day: dayOf(ms),
+        value: activity.stats.vo2max,
+        weight: Number.isFinite(duration) && duration > 0 ? duration : 1,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.day - b.day || a.ms - b.ms);
+  if (!points.length) {
+    return { points: [], rolling: [], minDay: 0, maxDay: 0 };
+  }
+
+  const minDay = points[0].day;
+  const maxDay = points[points.length - 1].day;
+  const span = maxDay - minDay;
+  const step = Math.max(1, Math.ceil((span + 1) / maxSampleDays));
+  const days = [];
+  for (let day = minDay; day <= maxDay; day += step) days.push(day);
+  if (days[days.length - 1] !== maxDay) days.push(maxDay);
+
+  const rolling = days.map((day) => ({
+    day,
+    value: weightedMean(points, day, windowDays),
+  }));
+
+  return {
+    points,
+    rolling,
+    minDay,
+    maxDay,
+    windowDays,
+    step,
+  };
+}
+
+return { buildVo2maxTrend };
+})();
 const __mod_js_settings_js = (() => {
 // App-level settings. The VO2max correction settings are the first group;
 // the same module is used by the modal and by the import/focus paths.
@@ -5439,6 +5668,55 @@ async function persistSettings(settings, { server = false } = {}) {
 }
 
 return { DEFAULT_SETTINGS, normalizeSettings, vo2maxOptions, loadSettings, persistSettings };
+})();
+const __mod_js_activity_overrides_js = (() => {
+let overrides = {};
+let loading = null;
+
+async function loadActivityOverrides() {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      const response = await fetch(
+        new URL('data/activity-overrides.json', document.baseURI),
+        { cache: 'no-store' },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      overrides = payload?.activities && typeof payload.activities === 'object'
+        ? payload.activities : {};
+    } catch (error) {
+      console.warn('Activity overrides unavailable', error);
+      overrides = {};
+    }
+    return overrides;
+  })();
+  return loading;
+}
+
+function activityOverride(activity) {
+  const key = activity?.sourceName;
+  return key ? overrides[key] || null : null;
+}
+
+function applyActivityOverride(activity) {
+  const rule = activityOverride(activity);
+  if (!rule) return false;
+  if (Number.isFinite(rule.distanceM) && rule.distanceM > 0 && activity.stats) {
+    if (activity.distanceOverrideM == null) {
+      activity.originalDistance = activity.stats.distance;
+      activity.stats.distance = rule.distanceM;
+      if (Number.isFinite(activity.stats.duration) && activity.stats.duration > 0) {
+        activity.stats.avgSpeed = rule.distanceM / activity.stats.duration;
+      }
+      activity.distanceOverrideM = rule.distanceM;
+    }
+  }
+  if (rule.vo2maxActive === false) activity.vo2maxActive = false;
+  return true;
+}
+
+return { loadActivityOverrides, activityOverride, applyActivityOverride };
 })();
 const __mod_js_format_js = (() => {
 const { isRunLike } = __mod_js_model_js;
@@ -13165,19 +13443,29 @@ function isIndoorCyclingActivity(activity) {
   return Number(subSport) === 5 || Number(subSport) === 6;
 }
 
+function isTrailRunningActivity(activity) {
+  if (activity?.sport === 'trail_running') return true;
+  if (activity?.sport !== 'running') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  return Number(subSport) === 3;
+}
+
 function activityTypeKey(activity) {
   if (isOpenWaterActivity(activity)) return 'swimming:open-water';
   if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
+  if (isTrailRunningActivity(activity)) return 'running:trail';
   return activity?.sport || 'unknown';
 }
 
 function activityTypeLabel(activity) {
   if (isOpenWaterActivity(activity)) return 'Open water swimming';
   if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
+  if (isTrailRunningActivity(activity)) return 'Trail running';
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }
 
-return { isOpenWaterActivity, isIndoorCyclingActivity, activityTypeKey, activityTypeLabel };
+return { isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel };
 })();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
@@ -13186,7 +13474,9 @@ const { activityMetadataFromIndex } = __mod_js_metadata_js;
 const { makeDemoActivities } = __mod_js_demo_js;
 const { loadAthleteProfile, maxHrAt } = __mod_js_athlete_profile_js;
 const { activityVo2max } = __mod_js_vo2max_js;
+const { buildVo2maxTrend } = __mod_js_vo2max_trend_js;
 const { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } = __mod_js_settings_js;
+const { loadActivityOverrides, applyActivityOverride } = __mod_js_activity_overrides_js;
 const { OverlayChart, METRICS } = __mod_js_chart_js;
 const { buildSwimGroups, buildSwimIntervals, buildSwimSummary, isSwimActivity, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } = __mod_js_swim_js;
 const { buildRunCompareHtml } = __mod_js_runcompare_js;
@@ -13207,6 +13497,8 @@ const { activityTypeKey, activityTypeLabel } = __mod_js_activity_type_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
+
 
 
 
@@ -13623,6 +13915,202 @@ function filteredActivities() {
     });
 }
 
+const TREND_DAY_MS = 86400000;
+
+function trendDayFromDateValue(value) {
+  if (!value) return NaN;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) ? Math.floor(ms / TREND_DAY_MS) : NaN;
+}
+
+function trendDateLabel(day, span) {
+  const date = new Date(day * TREND_DAY_MS);
+  return date.toLocaleDateString(undefined, span > 365
+    ? { month: 'short', year: 'numeric', timeZone: 'UTC' }
+    : { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function trendLineMarkup(samples, step, className, xFor, yFor) {
+  const parts = [];
+  let current = [];
+  const gapLimit = Math.max(1, step * 1.5);
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.value)) {
+      if (current.length > 1) parts.push(current);
+      current = [];
+      continue;
+    }
+    if (current.length && sample.day - current[current.length - 1].day > gapLimit) {
+      if (current.length > 1) parts.push(current);
+      current = [];
+    }
+    current.push(sample);
+  }
+  if (current.length > 1) parts.push(current);
+  return parts.map((part) => `<polyline class="trend-line ${className}" points="`
+    + part.map((sample) => `${xFor(sample.day).toFixed(1)},${yFor(sample.value).toFixed(1)}`)
+      .join(' ')
+    + '"></polyline>').join('');
+}
+
+function renderVo2maxTrend() {
+  const stage = document.querySelector('#vo2max-trend-stage');
+  const box = document.querySelector('#vo2max-trend');
+  if (!stage || !box) return;
+  const running = filteredActivities().filter((activity) => (
+    activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
+  ));
+  const activities = running.filter((activity) => activity.vo2maxActive !== false);
+  const data = buildVo2maxTrend(activities);
+  if (!data.points.length) {
+    stage.hidden = false;
+    box.innerHTML = running.length
+      ? '<p class="trend-empty">No active runs are visible in the selected filters'
+        + ` (${activities.length} active of ${running.length} runs).`
+        + ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button></p>'
+      : '<p class="trend-empty">No running activities with a VO2max value match the table filters.</p>';
+    box.querySelector('[data-clear-trend-range]')?.addEventListener('click', () => {
+      for (const selector of [
+        '#vo2max-trend-date-min', '#vo2max-trend-date-max',
+        '#vo2max-trend-min', '#vo2max-trend-max',
+      ]) {
+        const input = document.querySelector(selector);
+        if (input) input.value = '';
+      }
+      renderVo2maxTrend();
+    });
+    return;
+  }
+
+  const width = 1200;
+  const height = 260;
+  const left = 54;
+  const right = 20;
+  const top = 18;
+  const bottom = 34;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const single = data.maxDay === data.minDay;
+  const dateMinInput = document.querySelector('#vo2max-trend-date-min');
+  const dateMaxInput = document.querySelector('#vo2max-trend-date-max');
+  const customDateMin = trendDayFromDateValue(dateMinInput?.value);
+  const customDateMax = trendDayFromDateValue(dateMaxInput?.value);
+  const hasDateMin = Number.isFinite(customDateMin);
+  const hasDateMax = Number.isFinite(customDateMax);
+  let domainMin = data.minDay - (single ? 15 : 0);
+  let domainMax = data.maxDay + (single ? 15 : 0);
+  if (hasDateMin) {
+    domainMin = customDateMin;
+    if (domainMax <= domainMin) domainMax = domainMin + 1;
+  }
+  if (hasDateMax) {
+    domainMax = customDateMax;
+    if (domainMin >= domainMax) domainMin = domainMax - 1;
+  }
+  const dateSpan = domainMax - domainMin;
+  const xFor = (day) => left
+    + ((day - domainMin) / Math.max(1, dateSpan)) * plotWidth;
+
+  const inView = (point) => point.day >= domainMin && point.day <= domainMax;
+  const dotValues = data.points.filter(inView).map((point) => point.value);
+  const rollingValues = data.rolling
+    .filter(inView)
+    .map((point) => point.value)
+    .filter(Number.isFinite);
+  const values = dotValues.length || rollingValues.length
+    ? [...dotValues, ...rollingValues]
+    : data.points.map((point) => point.value);
+  let yMin = Math.min(...values);
+  let yMax = Math.max(...values);
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+    stage.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  if (yMin === yMax) {
+    yMin -= 1;
+    yMax += 1;
+  } else {
+    const pad = Math.max(0.4, (yMax - yMin) * 0.08);
+    yMin -= pad;
+    yMax += pad;
+  }
+
+  const minInput = document.querySelector('#vo2max-trend-min');
+  const maxInput = document.querySelector('#vo2max-trend-max');
+  const hasMin = Boolean(minInput && minInput.value.trim() !== '');
+  const hasMax = Boolean(maxInput && maxInput.value.trim() !== '');
+  const customMin = hasMin ? Number(minInput.value) : NaN;
+  const customMax = hasMax ? Number(maxInput.value) : NaN;
+  if (hasMin && hasMax && Number.isFinite(customMin) && Number.isFinite(customMax)
+    && customMax > customMin) {
+    yMin = customMin;
+    yMax = customMax;
+  } else {
+    if (hasMin && Number.isFinite(customMin)) {
+      yMin = customMin;
+      if (yMax <= yMin) yMax = yMin + 1;
+    }
+    if (hasMax && Number.isFinite(customMax)) {
+      yMax = customMax;
+      if (yMin >= yMax) yMin = yMax - 1;
+    }
+  }
+  const clipId = 'vo2max-trend-clip';
+  const yFor = (value) => top
+    + ((yMax - value) / Math.max(0.001, yMax - yMin)) * plotHeight;
+
+  const grid = [];
+  const yTicks = 5;
+  for (let index = 0; index < yTicks; index += 1) {
+    const fraction = index / (yTicks - 1);
+    const y = top + fraction * plotHeight;
+    const value = yMax - fraction * (yMax - yMin);
+    grid.push(`<line class="trend-grid-line" x1="${left}" y1="${y.toFixed(1)}"`
+      + ` x2="${width - right}" y2="${y.toFixed(1)}"></line>`);
+    grid.push(`<text class="trend-axis" x="${left - 8}" y="${(y + 3).toFixed(1)}"`
+      + ` text-anchor="end">${value.toFixed(1)}</text>`);
+  }
+  const xTicks = single && !hasDateMin && !hasDateMax ? 1 : 5;
+  for (let index = 0; index < xTicks; index += 1) {
+    const fraction = xTicks === 1 ? 0.5 : index / (xTicks - 1);
+    const day = domainMin + fraction * dateSpan;
+    const x = left + fraction * plotWidth;
+    grid.push(`<line class="trend-grid-line" x1="${x.toFixed(1)}" y1="${top}"`
+      + ` x2="${x.toFixed(1)}" y2="${top + plotHeight}"></line>`);
+    grid.push(`<text class="trend-axis" x="${x.toFixed(1)}"`
+      + ` y="${height - 10}" text-anchor="${xTicks === 1 ? 'middle' : (index === 0 ? 'start' : (index === xTicks - 1 ? 'end' : 'middle'))}">`
+      + `${trendDateLabel(day, dateSpan)}</text>`);
+  }
+
+  const dots = data.points.map((point) => (
+    `<circle class="trend-dot" cx="${xFor(point.day).toFixed(1)}"`
+    + ` cy="${yFor(point.value).toFixed(1)}" r="2.2">`
+    + `<title>${escapeHtml(point.activity.name)} · ${escapeHtml(fmtDate(point.activity.date))}`
+    + ` · ${point.value.toFixed(1)}</title></circle>`
+  )).join('');
+  const rollingLine = trendLineMarkup(
+    data.rolling,
+    data.step,
+    'trend-line-rolling',
+    xFor,
+    yFor,
+  );
+  const legendMarkup = '<div class="trend-legend">'
+    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} runs</span>`
+    + '<span><i class="trend-key trend-key-rolling"></i>30-day average</span>'
+    + '</div>';
+
+  stage.hidden = false;
+  box.innerHTML = `<svg class="trend-svg" viewBox="0 0 ${width} ${height}"`
+    + ` role="img" aria-label="VO2max over time with dots and 30-day average">`
+    + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
+    + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
+    + `<g>${grid.join('')}</g>`
+    + `<g clip-path="url(#${clipId})">${dots}${rollingLine}</g></svg>`
+    + legendMarkup;
+}
+
 const STAT_LABELS = {
   activity: ['Activity'],
   date: ['Date'],
@@ -13874,6 +14362,7 @@ function openSelectedCompare() {
 }
 
 function updateStats() {
+  renderVo2maxTrend();
   if (!state.activities.length) {
     updateBaselineSelect();
     els.statsSection.hidden = true;
@@ -14225,7 +14714,7 @@ function updateRun() {
       <td class="swim-activity">
         <span class="stat-line">${lineSvg(activity)}<span class="stat-name"
           title="${escapeHtml(activity.name)}">${escapeHtml(activity.name)}</span></span>
-        <span class="stat-sport">${escapeHtml(activity.sportLabel)} ·
+        <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))} ·
           ${escapeHtml(fmtDate(activity.date))}</span>
       </td>
       <td>${escapeHtml(fmtDistance(stats.distance))}</td>
@@ -14527,6 +15016,31 @@ async function recalculateVo2max(settings) {
     if (activity.summary) activity.summary = buildActivitySummary(activity);
   }
   updateStats();
+}
+
+function applyLoadedOverride(activity, athleteProfile, settings) {
+  const applied = applyActivityOverride(activity);
+  if (!applied) return false;
+  if (activity.sport === 'running' && activity.distanceOverrideM != null) {
+    activity.stats.vo2max = activityVo2max(
+      activity,
+      maxHrAt(athleteProfile, activity.date),
+      vo2maxOptions(settings),
+    );
+    if (activity.summary) activity.summary = buildActivitySummary(activity);
+  }
+  return true;
+}
+
+async function applyAllActivityOverrides() {
+  await loadActivityOverrides();
+  const [athleteProfile, { settings }] = await Promise.all([
+    loadAthleteProfile().catch(() => null),
+    loadSettings(),
+  ]);
+  for (const activity of state.activities) {
+    applyLoadedOverride(activity, athleteProfile, settings);
+  }
 }
 
 async function saveSettings(event) {
@@ -15799,6 +16313,7 @@ async function handleFiles(fileList) {
     const metadata = await readIndexMetadata(allFiles);
     const athleteProfile = await loadAthleteProfile();
     const { settings } = await loadSettings();
+    await loadActivityOverrides();
 
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
@@ -15825,6 +16340,7 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          applyLoadedOverride(activity, athleteProfile, settings);
           if (activity.sport === 'running') {
             activity.stats.vo2max = activityVo2max(
               activity,
@@ -16272,6 +16788,7 @@ async function ensureFocusActivities(activities) {
       if (position >= 0) state.activities[position] = full;
       rawActivityFiles.set(full.id, { name: fileName, buffer });
     }
+    await applyAllActivityOverrides();
     refresh({ resetChart: true });
     return activities
       .map((activity) => state.activities.find((item) => item.id === activity.id))
@@ -16308,6 +16825,7 @@ async function loadSelectedComparison() {
       }
       resolved = resolveComparisonSnapshot(comparison.state, state.activities);
     }
+    await applyAllActivityOverrides();
     if (resolved.missing.length || !resolved.baselineId) {
       pendingComparison = { slug, comparison };
       if (els.comparisonName) els.comparisonName.value = comparison.name;
@@ -16406,6 +16924,10 @@ function bindEvents() {
     });
   }
   document.querySelector('#settings-form')?.addEventListener('submit', saveSettings);
+  for (const input of document.querySelectorAll('#vo2max-trend-stage input')) {
+    input.addEventListener('input', renderVo2maxTrend);
+    input.addEventListener('change', renderVo2maxTrend);
+  }
   els.hideAll.addEventListener('click', () => {
     if (!state.activities.length) return;
     const allHidden = state.activities.every(
