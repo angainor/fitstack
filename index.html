@@ -100,43 +100,9 @@
           </div>
         </section>
 
-        <section id="controls-section" class="card controls-card" hidden>
-          <div class="control control-baseline">
-            <label class="setting-label" for="baseline">Baseline for deltas</label>
-            <select id="baseline" class="select"></select>
-          </div>
-
-          <div class="control control-axis">
-            <span class="setting-label">X-axis</span>
-            <div class="segmented" role="group" aria-label="X-axis">
-              <button id="x-time" class="seg-btn is-active" type="button" data-mode="time"
-                aria-pressed="true">Elapsed time</button>
-              <button id="x-distance" class="seg-btn" type="button" data-mode="distance"
-                aria-pressed="false">Distance</button>
-            </div>
-          </div>
-
-          <div class="control control-smoothing">
-            <label class="setting-label" for="smoothing">Smoothing</label>
-            <select id="smoothing" class="select">
-              <option value="0">Raw</option>
-              <option value="5">5 s average</option>
-              <option value="15">15 s average</option>
-              <option value="30">30 s average</option>
-            </select>
-          </div>
-
-          <div class="control control-metrics">
-            <span class="setting-label">Metrics</span>
-            <div id="metric-toggles" class="metric-toggles" role="group" aria-label="Metrics"></div>
-          </div>
-
-          <p class="controls-hint">Files are parsed locally; nothing is uploaded.</p>
-        </section>
-
         <section id="stats-section" class="card stats-card" hidden>
           <div class="card-head stats-head">
-            <div>
+            <div class="stats-title">
               <h2>Activity list</h2>
             </div>
             <div class="filter-box">
@@ -171,7 +137,10 @@
             </div>
           </div>
           <div id="compare-bar" class="swim-pair-bar compare-bar">
-            <span id="compare-selection" class="muted small">Select 2–4 runs, swims or bikes</span>
+            <div class="baseline-inline">
+              <label class="setting-label" for="baseline">Baseline for deltas</label>
+              <select id="baseline" class="select"></select>
+            </div>
             <label id="compare-stroke-wrap" class="setting-label" for="compare-stroke" hidden>Stroke</label>
             <select id="compare-stroke" class="select" hidden>
               <option value="0">Freestyle</option>
@@ -181,9 +150,12 @@
               <option value="5">Mixed</option>
               <option value="6">IM</option>
             </select>
-            <button id="compare-selected" class="btn btn-sm" type="button" disabled>
-              Compare selected
-            </button>
+            <div class="compare-actions">
+              <span id="compare-selection" class="muted small">Select 1–4 activities</span>
+              <button id="compare-selected" class="btn btn-sm" type="button" disabled>
+                Compare selected
+              </button>
+            </div>
           </div>
           <div class="table-scroll">
             <table class="stats-table">
@@ -212,6 +184,7 @@
               <h2>VO2max trend</h2>
               <p class="muted small">One dot per run matching the table filters,
                 with the 30-day duration-weighted average.</p>
+              <p class="controls-hint">Drag to zoom · scroll to zoom · double-click to reset.</p>
             </div>
             <div class="trend-ranges">
               <div class="trend-range" role="group" aria-label="X-axis date limits">
@@ -238,6 +211,7 @@
             </div>
           </div>
           <div id="vo2max-trend" class="trend-chart"></div>
+          <div id="vo2max-trend-tooltip" class="trend-tooltip" hidden></div>
         </section>
 
         <section id="chart-stage" class="card chart-card" hidden>
@@ -248,6 +222,34 @@
                 Hover for values.</p>
               <p class="controls-hint">Drag to zoom · shift-drag to pan · scroll to zoom · double-click to reset.</p>
             </div>
+          </div>
+          <div id="controls-section" class="controls-card chart-controls" hidden>
+            <div class="control control-axis">
+              <span class="setting-label">X-axis</span>
+              <div class="segmented" role="group" aria-label="X-axis">
+                <button id="x-time" class="seg-btn is-active" type="button" data-mode="time"
+                  aria-pressed="true">Elapsed time</button>
+                <button id="x-distance" class="seg-btn" type="button" data-mode="distance"
+                  aria-pressed="false">Distance</button>
+              </div>
+            </div>
+
+            <div class="control control-smoothing">
+              <label class="setting-label" for="smoothing">Smoothing</label>
+              <select id="smoothing" class="select">
+                <option value="0">Raw</option>
+                <option value="5">5 s average</option>
+                <option value="15">15 s average</option>
+                <option value="30">30 s average</option>
+              </select>
+            </div>
+
+            <div class="control control-metrics">
+              <span class="setting-label">Metrics</span>
+              <div id="metric-toggles" class="metric-toggles" role="group" aria-label="Metrics"></div>
+            </div>
+
+            <p class="controls-hint">Files are parsed locally; nothing is uploaded.</p>
           </div>
           <div id="charts" class="charts"></div>
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>

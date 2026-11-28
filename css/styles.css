@@ -564,6 +564,30 @@ button {
   flex: 1 1 240px;
 }
 
+.stats-title {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.baseline-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.baseline-inline .setting-label {
+  margin: 0;
+}
+
+.baseline-inline .select {
+  width: auto;
+  min-width: 220px;
+  max-width: 100%;
+}
+
 .control-axis {
   flex: 0 1 230px;
 }
@@ -1121,6 +1145,18 @@ button {
   margin-left: auto;
 }
 
+.compare-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.compare-actions .btn {
+  margin-left: 0;
+}
+
 .swim-table {
   width: 100%;
   min-width: 760px;
@@ -1233,8 +1269,86 @@ button {
   padding-bottom: 6px;
 }
 
+.chart-controls {
+  padding: 0 16px 12px;
+}
+
 .trend-card {
-  margin-top: 18px;
+  position: relative;
+}
+
+.trend-empty {
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trend-tooltip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  min-width: 180px;
+  max-width: min(280px, calc(100% - 16px));
+  padding: 8px 10px;
+  border: 1px solid #2f3c4c;
+  border-radius: 8px;
+  background: rgba(13, 18, 25, 0.97);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.trend-tt-date {
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-tt-name {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trend-tt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 5px;
+  color: var(--muted);
+}
+
+.trend-tt-row b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-hover-layer {
+  pointer-events: none;
+}
+
+.trend-guide-line {
+  stroke: var(--muted-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: .75;
+  visibility: hidden;
+}
+
+.trend-guide-dot {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 2;
+  visibility: hidden;
+}
+
+.trend-guide-line.is-visible,
+.trend-guide-dot.is-visible {
+  visibility: visible;
 }
 
 .trend-head {
@@ -1294,6 +1408,15 @@ button {
   width: 100%;
   height: auto;
   min-width: 720px;
+  cursor: crosshair;
+}
+
+.trend-brush {
+  fill: var(--accent);
+  fill-opacity: .14;
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
 }
 
 .trend-grid-line {
@@ -1922,6 +2045,12 @@ button {
   background: rgba(255, 255, 255, 0.98);
   border-color: #cbd5e1;
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .trend-tooltip {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: #cbd5e1;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
 }
 
 [data-theme="light"] .tt-table th:not(.tt-name),

@@ -488,7 +488,12 @@ function trendLineMarkup(samples, step, className, xFor, yFor) {
 function renderVo2maxTrend() {
   const stage = document.querySelector('#vo2max-trend-stage');
   const box = document.querySelector('#vo2max-trend');
+  const tooltip = document.querySelector('#vo2max-trend-tooltip');
   if (!stage || !box) return;
+  if (tooltip) {
+    tooltip.hidden = true;
+    tooltip.innerHTML = '';
+  }
   const running = filteredActivities().filter((activity) => (
     activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
   ));
@@ -617,9 +622,7 @@ function renderVo2maxTrend() {
 
   const dots = data.points.map((point) => (
     `<circle class="trend-dot" cx="${xFor(point.day).toFixed(1)}"`
-    + ` cy="${yFor(point.value).toFixed(1)}" r="2.2">`
-    + `<title>${escapeHtml(point.activity.name)} · ${escapeHtml(fmtDate(point.activity.date))}`
-    + ` · ${point.value.toFixed(1)}</title></circle>`
+    + ` cy="${yFor(point.value).toFixed(1)}" r="2.2"></circle>`
   )).join('');
   const rollingLine = trendLineMarkup(
     data.rolling,
@@ -639,8 +642,166 @@ function renderVo2maxTrend() {
     + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
     + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
     + `<g>${grid.join('')}</g>`
-    + `<g clip-path="url(#${clipId})">${dots}${rollingLine}</g></svg>`
+    + `<g clip-path="url(#${clipId})">${dots}${rollingLine}`
+    + `<rect class="trend-brush" x="${left}" y="${top}" width="0" height="${plotHeight}" style="display:none"></rect>`
+    + '</g>'
+    + `<g class="trend-hover-layer" clip-path="url(#${clipId})" aria-hidden="true">`
+    + `<line class="trend-guide-line" x1="0" y1="${top}" x2="0" y2="${top + plotHeight}"></line>`
+    + '<circle class="trend-guide-dot" cx="0" cy="0" r="4.6"></circle>'
+    + '</g></svg>'
     + legendMarkup;
+
+  const svg = box.querySelector('.trend-svg');
+  if (svg) {
+    const guideLine = svg.querySelector('.trend-guide-line');
+    const guideDot = svg.querySelector('.trend-guide-dot');
+    const brush = svg.querySelector('.trend-brush');
+    let drag = null;
+    const svgXAt = (event) => {
+      const rect = svg.getBoundingClientRect();
+      return (event.clientX - rect.left) * (width / rect.width);
+    };
+    const isoDay = (day) => new Date(day * TREND_DAY_MS).toISOString().slice(0, 10);
+    const setRange = (startDay, endDay) => {
+      const span = Math.max(2, Math.abs(endDay - startDay));
+      const min = Math.min(startDay, endDay);
+      if (dateMinInput) dateMinInput.value = isoDay(min);
+      if (dateMaxInput) dateMaxInput.value = isoDay(min + span);
+      renderVo2maxTrend();
+    };
+    const clearRange = () => {
+      if (dateMinInput) dateMinInput.value = '';
+      if (dateMaxInput) dateMaxInput.value = '';
+      renderVo2maxTrend();
+    };
+    const hideGuide = () => {
+      guideLine?.classList.remove('is-visible');
+      guideDot?.classList.remove('is-visible');
+      if (tooltip) tooltip.hidden = true;
+    };
+    svg.addEventListener('pointerleave', () => {
+      if (!drag) hideGuide();
+    });
+    svg.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !brush) return;
+      const startX = Math.max(left, Math.min(left + plotWidth, svgXAt(event)));
+      drag = { startX, endX: startX, pointerId: event.pointerId };
+      brush.setAttribute('x', startX.toFixed(1));
+      brush.setAttribute('width', '0');
+      brush.style.display = '';
+      hideGuide();
+      svg.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    svg.addEventListener('pointerup', (event) => {
+      if (!drag) return;
+      const endX = Math.max(left, Math.min(left + plotWidth, svgXAt(event)));
+      const { startX } = drag;
+      brush.style.display = 'none';
+      drag = null;
+      if (Math.abs(endX - startX) < 4) return;
+      const startDay = domainMin + ((Math.min(startX, endX) - left) / plotWidth) * dateSpan;
+      const endDay = domainMin + ((Math.max(startX, endX) - left) / plotWidth) * dateSpan;
+      setRange(startDay, endDay);
+    });
+    svg.addEventListener('pointercancel', () => {
+      drag = null;
+      if (brush) brush.style.display = 'none';
+      hideGuide();
+    });
+    svg.addEventListener('dblclick', () => {
+      clearRange();
+    });
+    svg.addEventListener('wheel', (event) => {
+      const svgX = svgXAt(event);
+      if (svgX < left || svgX > left + plotWidth) return;
+      event.preventDefault();
+      const anchor = domainMin + ((svgX - left) / plotWidth) * dateSpan;
+      const factor = event.deltaY > 0 ? 1.25 : 0.8;
+      const fullSpan = Math.max(2, data.maxDay - data.minDay);
+      if (factor > 1 && dateSpan >= fullSpan - 0.01) {
+        clearRange();
+        return;
+      }
+      const nextSpan = Math.max(2, Math.min(fullSpan, dateSpan * factor));
+      if (nextSpan === dateSpan) return;
+      const ratio = (anchor - domainMin) / dateSpan;
+      let start = anchor - ratio * nextSpan;
+      let end = start + nextSpan;
+      if (nextSpan >= fullSpan || (factor > 1 && (start <= data.minDay || end >= data.maxDay))) {
+        clearRange();
+        return;
+      }
+      if (start < data.minDay) {
+        start = data.minDay;
+        end = start + nextSpan;
+      }
+      if (end > data.maxDay) {
+        end = data.maxDay;
+        start = end - nextSpan;
+      }
+      setRange(start, end);
+    }, { passive: false });
+    svg.addEventListener('pointermove', (event) => {
+      const svgX = svgXAt(event);
+      if (drag) {
+        const endX = Math.max(left, Math.min(left + plotWidth, svgX));
+        drag.endX = endX;
+        brush.setAttribute('x', Math.min(drag.startX, endX).toFixed(1));
+        brush.setAttribute('width', Math.abs(endX - drag.startX).toFixed(1));
+        hideGuide();
+        return;
+      }
+      if (svgX < left || svgX > left + plotWidth) {
+        hideGuide();
+        return;
+      }
+      const day = domainMin + ((svgX - left) / plotWidth) * dateSpan;
+      const visiblePoints = data.points.filter((point) => (
+        point.day >= domainMin && point.day <= domainMax
+      ));
+      if (!visiblePoints.length) {
+        hideGuide();
+        return;
+      }
+      let point = visiblePoints[0];
+      for (const candidate of visiblePoints) {
+        if (Math.abs(candidate.day - day) < Math.abs(point.day - day)) {
+          point = candidate;
+        }
+      }
+      let rolling = null;
+      for (const sample of data.rolling) {
+        if (!Number.isFinite(sample.value) || sample.day < domainMin || sample.day > domainMax) {
+          continue;
+        }
+        if (!rolling || Math.abs(sample.day - day) < Math.abs(rolling.day - day)) {
+          rolling = sample;
+        }
+      }
+      guideLine.setAttribute('x1', svgX.toFixed(1));
+      guideLine.setAttribute('x2', svgX.toFixed(1));
+      guideDot.setAttribute('cx', xFor(point.day).toFixed(1));
+      guideDot.setAttribute('cy', yFor(point.value).toFixed(1));
+      guideLine.classList.add('is-visible');
+      guideDot.classList.add('is-visible');
+      if (!tooltip) return;
+      tooltip.innerHTML = `<div class="trend-tt-date">${escapeHtml(fmtDate(point.activity.date))}</div>`
+        + `<div class="trend-tt-name">${escapeHtml(point.activity.name)}</div>`
+        + '<div class="trend-tt-row"><span>Run VO2max</span>'
+        + `<b>${point.value.toFixed(1)}</b></div>`
+        + '<div class="trend-tt-row"><span>30-day average</span>'
+        + `<b>${Number.isFinite(rolling?.value) ? rolling.value.toFixed(1) : '—'}</b></div>`;
+      tooltip.hidden = false;
+      const stageRect = stage.getBoundingClientRect();
+      const maxLeft = stage.clientWidth - tooltip.offsetWidth - 8;
+      const maxTop = stage.clientHeight - tooltip.offsetHeight - 8;
+      const leftPos = Math.max(8, Math.min(event.clientX - stageRect.left + 14, maxLeft));
+      const topPos = Math.max(8, Math.min(event.clientY - stageRect.top + 14, maxTop));
+      tooltip.style.left = `${leftPos}px`;
+      tooltip.style.top = `${topPos}px`;
+    });
+  }
 }
 
 const STAT_LABELS = {
