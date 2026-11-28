@@ -324,6 +324,7 @@ export function normalizeActivity(parsed, options = {}) {
     sourceKey: options.sourceKey || null,
     sourceName: basename(sourceName),
     archiveName: parsed.archiveName || null,
+    fileId: parsed.fileId || null,
     name,
     sport,
     sportLabel: sportLabel(sport),

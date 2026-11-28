@@ -547,8 +547,42 @@ export function focusPlotScript() {
       overlay.classList.toggle('is-hidden', hidden.has(overlay.dataset.plotType));
     }
   };
-  typeInputs.forEach((input) => input.addEventListener('change', applyTypes));
+  // A rowspan lap cell only exists on its group's first row. Hiding that row
+  // via an interval filter would drop the cell and shift the rest of the group
+  // one column left, so the cell moves to the first visible row with a matching
+  // rowspan after every filter change.
+  const relayoutLapGroups = () => {
+    for (const table of document.querySelectorAll('.interval-table, .lap-table')) {
+      const groups = new Map();
+      for (const row of table.querySelectorAll('tbody tr.activity-row')) {
+        const key = row.dataset.syncRow;
+        if (!key || !key.startsWith('lap-')) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      }
+      for (const [key, rows] of groups) {
+        for (const row of rows) {
+          const first = row.firstElementChild;
+          if (first && first.classList.contains('lap-num')) first.remove();
+          row.classList.remove('lap-end');
+        }
+        const visible = rows.filter((row) => !row.hidden);
+        if (!visible.length) continue;
+        const cell = document.createElement('td');
+        cell.className = 'lap-num';
+        cell.rowSpan = visible.length;
+        cell.textContent = String(Number(key.slice(4)) + 1);
+        visible[0].prepend(cell);
+        visible[visible.length - 1].classList.add('lap-end');
+      }
+    }
+  };
+  typeInputs.forEach((input) => input.addEventListener('change', () => {
+    applyTypes();
+    relayoutLapGroups();
+  }));
   applyTypes();
+  relayoutLapGroups();
 
   const overlayToggle = document.querySelector('[data-plot-overlays]');
   if (overlayToggle) {

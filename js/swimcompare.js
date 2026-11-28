@@ -1,4 +1,4 @@
-// Focused swim window for 3–4 selected swims.
+// Focused swim window for 1–4 selected swims.
 
 import {
   activityDuration,
@@ -11,6 +11,7 @@ import {
   SWIM_INTERVAL_LABELS,
   SWIM_INTERVAL_ORDER,
 } from './swim.js';
+import { deviceLabel } from './device.js';
 import {
   escapeHtml,
   fmtDate,
@@ -162,54 +163,9 @@ export function buildSwimFocusHtml(activities, {
         <div><dt>Strokes</dt><dd>${Number.isFinite(stats.totalStrokes) ? Math.round(stats.totalStrokes) : '—'}</dd></div>
         <div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>
         <div><dt>Strokes/length</dt><dd>${Number.isFinite(stats.avgStrokePerLength) ? stats.avgStrokePerLength.toFixed(1) : '—'}</dd></div>
+        <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(swim.activity.fileId))}</dd></div>
       </dl>
     </section>`;
-  }).join('');
-
-  const intervalTables = swims.map((swim) => {
-    if (!swim.intervals.length) {
-      return `<section class="interval-col"><h3>${escapeHtml(swim.activity.name)}</h3>
-        <p class="muted">No lap data.</p></section>`;
-    }
-    const summary = swim.summary;
-    const rows = swim.intervals.map((interval) => (
-      `<tr data-interval-type="${interval.type}" data-sync-row="${interval.index}"
-        data-distance="${dataNumber(interval.distance)}" data-timer="${dataNumber(interval.timer)}"
-        data-hr="${dataNumber(interval.avgHr)}" data-cadence="${dataNumber(interval.cadence)}"
-        data-strokes="${dataNumber(interval.strokes)}"
-        data-active-lengths="${dataNumber(interval.activeLengths)}">
-        <td>${interval.index}</td>
-        <td><span class="type-badge type-${interval.type}">${escapeHtml(SWIM_INTERVAL_LABELS[interval.type] || interval.type)}</span>
-          <span class="stroke">${escapeHtml(interval.strokeLabel)}</span></td>
-        <td data-col="dist">${escapeHtml(fmtMeters(interval.distance))}</td>
-        <td data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
-        <td data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
-        <td data-col="strokes">${Number.isFinite(interval.strokes) ? Math.round(interval.strokes) : '—'}</td>
-        <td data-col="swolf">${Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—'}</td>
-        <td data-col="hr">${escapeHtml(fmtHr(interval.avgHr))}</td>
-        <td data-col="cadence">${Number.isFinite(interval.cadence) ? Math.round(interval.cadence) : '—'}</td>
-      </tr>`
-    )).join('');
-    const summaryRow = `<tr class="summary-row">
-      <td class="muted">—</td>
-      <td class="muted">Summary</td>
-      <td data-col="dist" data-sum-metric="dist">${escapeHtml(fmtMeters(summary.distance))}</td>
-      <td data-col="time" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
-      <td data-col="pace" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
-      <td data-col="strokes" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
-        ? Math.round(summary.totalStrokes) : '—'}</td>
-      <td data-col="swolf" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
-      <td data-col="hr" data-sum-metric="hr">${escapeHtml(fmtHr(swim.activity.stats?.avgHr))}</td>
-      <td data-col="cadence" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
-        ? Math.round(summary.avgCadence) : '—'}</td>
-    </tr>`;
-    return `<section class="interval-col"><h3 style="color:${swim.color}">${escapeHtml(swim.activity.name)}</h3>
-      <div class="table-wrap"><table class="interval-table selectable">
-        <thead><tr><th>#</th><th>Type</th><th data-col="dist">Dist</th><th data-col="time">Time</th>
-          <th data-col="pace">Pace</th><th data-col="strokes">Strokes</th>
-          <th data-col="swolf">SWOLF</th><th data-col="hr">HR</th>
-          <th data-col="cadence">Cadence</th></tr></thead>
-        <tbody>${rows}${summaryRow}</tbody></table></div></section>`;
   }).join('');
 
   const maxIntervals = Math.max(0, ...swims.map((swim) => swim.intervals.length));
@@ -431,6 +387,8 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .interval-col h3 { margin:0 0 6px; font-size:12px; }
 .type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
   border-radius:999px; font-size:9px; font-weight:600; }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%;
+  margin-right:5px; vertical-align:1px; }
 .stroke { display:block; color:${colors.muted}; font-size:9px; }
 .interval-table .summary-row td, .interval-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);

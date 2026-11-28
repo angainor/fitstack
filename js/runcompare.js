@@ -9,6 +9,7 @@ import {
 } from './run.js';
 import { effectiveVo2max } from './vo2max.js';
 import { maxHrAt } from './athlete-profile.js';
+import { deviceLabel } from './device.js';
 import {
   displayCadence,
   escapeHtml,
@@ -348,6 +349,7 @@ export function buildRunCompareHtml(activities, {
         <div><dt>Avg HR</dt><dd>${Number.isFinite(run.activity.stats?.avgHr)
           ? `${Math.round(run.activity.stats.avgHr)} bpm` : '—'}</dd></div>
         <div><dt>Elev. gain</dt><dd>${escapeHtml(fmtElevation(run.activity.stats?.elevationGain))}</dd></div>
+        <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(run.activity.fileId))}</dd></div>
       </dl>
     </section>`;
   }).join('');

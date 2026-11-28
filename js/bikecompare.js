@@ -2,6 +2,7 @@
 
 import { activityDuration, buildRunRoute } from './run.js';
 import { buildBikeIntervalData } from './bike.js';
+import { deviceLabel } from './device.js';
 import {
   escapeHtml,
   fmtCadence,
@@ -257,6 +258,7 @@ export function buildBikeCompareHtml(activities, {
         <div><dt>NP</dt><dd>${escapeHtml(fmtPower(stats.normalizedPower))}</dd></div>
         <div><dt>Avg HR</dt><dd>${escapeHtml(fmtHr(stats.avgHr))}</dd></div>
         <div><dt>Elev. gain</dt><dd>${escapeHtml(fmtElevation(stats.elevationGain))}</dd></div>
+        <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(bike.activity.fileId))}</dd></div>
       </dl>
     </section>`;
   }).join('');

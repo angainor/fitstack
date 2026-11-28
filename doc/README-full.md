@@ -469,16 +469,15 @@ in kilometres.
   (light) or World Dark Gray Base (dark). A shared slider uses real elapsed
   time and runs to the longest selected run; shorter runs stop at their
   finish.
-- **Swims** (2–4): the focused window shows the grouped non-drill set
-  comparison and all-interval tables; two-swim windows also include the
-  median-pace bars. All-interval tables carry a cadence (strokes/min) column
-  and a final Summary row with total distance/time/strokes and average pace,
-  HR, cadence and SWOLF. The Summary follows the visible interval types, so
-  hiding Warmup, Recovery or Rest removes those laps from its totals and
-  averages. Rest, drill, warmup, recovery and cooldown intervals
-  are included in the all-intervals view; the grouped set comparison still
-  excludes rest and drill. Warmup/cooldown are recognized when FIT lap
-  intensity records them.
+- **Swims** (1–4): the focused window shows the grouped non-drill set
+  comparison and the shared all-interval table. The interval table carries a
+  cadence (strokes/min) column and a separate Summary table with one row per
+  swim: total distance/time/strokes and average pace, HR, cadence and SWOLF.
+  The Summary follows the visible interval types, so hiding Warmup, Recovery
+  or Rest removes those laps from its totals and averages. Rest, drill,
+  warmup, recovery and cooldown intervals are included in the all-intervals
+  view; the grouped set comparison still excludes rest and drill.
+  Warmup/cooldown are recognized when FIT lap intensity records them.
 - **Bikes** (2–4): outdoor rides with GPS get the same route map and real-time
   slider as runs. Every bike window shows workout intervals with Type, time,
   average power, average HR and cadence. Recorded FIT laps are marked **Lap**;

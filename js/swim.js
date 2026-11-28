@@ -38,7 +38,7 @@ export function isSwimActivity(activity) {
     || (activity?.laps || []).some((lap) => Number.isFinite(lap.swimStroke));
 }
 
-/** Classify one FIT lap for the pair window's all-intervals table. */
+/** Classify one FIT lap for the focus window's all-intervals table. */
 export function swimIntervalType(lap) {
   const intensity = Number.isFinite(lap?.intensity) ? lap.intensity : null;
   if (!Number.isFinite(lap?.distance) || lap.distance <= 0 || intensity === 1) {

@@ -3,6 +3,7 @@ import {
   buildRunRoute,
 } from './run.js';
 import { buildSwimMap } from './swimmap.js';
+import { deviceLabel } from './device.js';
 import {
   displayCadence,
   escapeHtml,
@@ -121,6 +122,7 @@ export function buildActivityCompareHtml(activities, { dark = false, palette = [
         <div><dt>Elev. gain</dt><dd>${escapeHtml(fmtElevation(stats.elevationGain))}</dd></div>
         <div><dt>Cadence</dt><dd>${Number.isFinite(cadence) ? Math.round(cadence) : '—'}</dd></div>
         <div><dt>Calories</dt><dd>${escapeHtml(fmtCalories(stats.calories))}</dd></div>
+        <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(item.activity.fileId))}</dd></div>
       </dl>
     </section>`;
   }).join('');

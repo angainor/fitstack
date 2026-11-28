@@ -15,6 +15,7 @@ export function buildActivitySummary(activity) {
   return {
     version: 1,
     sourceKey: activity?.sourceKey || null,
+    fileId: activity?.fileId || null,
     name: activity?.name || '',
     sport: activity?.sport || null,
     sportLabel: activity?.sportLabel || (activity?.sport ? sportLabel(activity.sport) : ''),
@@ -38,6 +39,7 @@ export function activityFromSummary(entry, id = `summary:${entry.key}`) {
     sourceKey: summary.sourceKey || entry.key,
     sourceName: entry.key,
     archiveName: null,
+    fileId: summary.fileId || null,
     name: entry.name || summary.name || entry.key,
     sport,
     sportLabel: summary.sportLabel || (sport ? sportLabel(sport) : ''),
