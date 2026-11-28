@@ -1923,6 +1923,41 @@ body.is-workouts-open {
   overflow: hidden;
 }
 
+.settings-modal-panel {
+  width: min(680px, 100%);
+}
+
+.settings-section {
+  margin-top: 16px;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.settings-check input {
+  accent-color: var(--accent);
+}
+
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.settings-fields .field {
+  margin: 0;
+}
+
+body.is-settings-open {
+  overflow: hidden;
+}
+
 @media (max-width: 760px) {
   .modal {
     padding: 0;
@@ -2262,6 +2297,7 @@ body.is-workouts-open {
           data-athlete-link>Athlete</a>
         <a class="btn btn-ghost" href="workouts.html" target="_blank" rel="opener"
           data-templates-link>Workouts</a>
+        <button id="settings-toggle" class="btn btn-ghost" type="button">Settings</button>
         <button class="btn btn-ghost" type="button" data-action="demo">Demo</button>
         <button id="theme-toggle" class="btn btn-ghost theme-toggle" type="button"
           aria-label="Switch to light mode" title="Switch to light mode">
@@ -2491,6 +2527,53 @@ body.is-workouts-open {
           </form>
         </section>
       </div>
+    </section>
+  </div>
+
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-settings></div>
+    <section class="modal-panel settings-modal-panel" role="dialog" aria-modal="true"
+      aria-labelledby="settings-title">
+      <header class="workouts-modal-head">
+        <div>
+          <p class="eyebrow">FitStack · Settings</p>
+          <h2 id="settings-title">Settings</h2>
+        </div>
+        <button class="btn" type="button" data-close-settings>Close</button>
+      </header>
+      <form id="settings-form">
+        <section class="settings-section">
+          <div class="list-head">
+            <h2>VO2max correction</h2>
+          </div>
+          <p class="muted small">Applies to running activities. The elevation
+            corrections are metres added per metre of ascent/descent; the
+            factor scales the displayed effective VO2max.</p>
+          <label class="settings-check">
+            <input id="settings-use-elevation" type="checkbox">
+            <span>Use elevation correction</span>
+          </label>
+          <div class="settings-fields">
+            <label class="field">
+              <span>Ascent correction (m/m)</span>
+              <input id="settings-positive" type="number" min="-20" max="20" step="0.1">
+            </label>
+            <label class="field">
+              <span>Descent correction (m/m)</span>
+              <input id="settings-negative" type="number" min="-20" max="20" step="0.1">
+            </label>
+            <label class="field">
+              <span>Display factor</span>
+              <input id="settings-factor" type="number" min="0.5" max="2" step="0.01">
+            </label>
+          </div>
+        </section>
+        <div class="editor-actions">
+          <button class="btn btn-primary" type="submit">Save settings</button>
+        </div>
+        <p id="settings-status" class="editor-status" role="status"></p>
+        <p id="settings-storage-note" class="muted small"></p>
+      </form>
     </section>
   </div>
 
@@ -5086,6 +5169,277 @@ function makeDemoActivities({ routeKey } = {}) {
 
 return { makeDemoActivities };
 })();
+const __mod_js_athlete_profile_js = (() => {
+// Read the athlete profile from the local server or, in file mode, from the
+// browser storage written by athlete.html. Only max HR is needed by the
+// activity calculations for now.
+
+const STORAGE_KEY = 'overlay-athlete-profile-v1';
+
+function dayNumber(date) {
+  const text = String(date || '').slice(0, 10);
+  const [year, month, day] = text.split('-').map(Number);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return NaN;
+  }
+  return Date.UTC(year, month - 1, day) / 86400000;
+}
+
+function maxHrAt(profile, date) {
+  const entries = (profile?.maxHrHistory || [])
+    .map((entry) => ({
+      date: String(entry?.date || '').slice(0, 10),
+      maxHr: Number(entry?.maxHr),
+      day: dayNumber(entry?.date),
+    }))
+    .filter((entry) => Number.isFinite(entry.day) && Number.isFinite(entry.maxHr))
+    .sort((a, b) => a.day - b.day);
+  if (!entries.length) return null;
+
+  const target = dayNumber(date);
+  if (!Number.isFinite(target) || target <= entries[0].day) return entries[0].maxHr;
+  const last = entries[entries.length - 1];
+  if (target >= last.day) return last.maxHr;
+
+  for (let index = 1; index < entries.length; index += 1) {
+    const next = entries[index];
+    const previous = entries[index - 1];
+    if (target <= next.day) {
+      const span = next.day - previous.day;
+      const fraction = span > 0 ? (target - previous.day) / span : 0;
+      return previous.maxHr + fraction * (next.maxHr - previous.maxHr);
+    }
+  }
+  return last.maxHr;
+}
+
+function readLocalProfile() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readServerProfile() {
+  if (typeof location === 'undefined'
+    || (location.protocol !== 'http:' && location.protocol !== 'https:')) {
+    return null;
+  }
+  try {
+    const response = await fetch('api/profile', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return payload?.profile && typeof payload.profile === 'object'
+      ? payload.profile
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAthleteProfile() {
+  const server = await readServerProfile();
+  if (server) return server;
+  return readLocalProfile() || { maxHrHistory: [] };
+}
+
+return { maxHrAt, loadAthleteProfile };
+})();
+const __mod_js_vo2max_js = (() => {
+// Effective VO2max from pace and average HR, using the Daniels-Gilbert
+// velocity estimate and Runalyze's default elevation distance correction.
+// The same function accepts segment stats for the interval calculations.
+
+const DEFAULT_ELEVATION_CORRECTION = Object.freeze({
+  positive: 2,
+  negative: -1,
+});
+
+function effectiveVo2max({
+  distanceMeters,
+  durationSeconds,
+  avgHr,
+  maxHr,
+  ascentM = 0,
+  descentM = 0,
+  positiveCorrection = DEFAULT_ELEVATION_CORRECTION.positive,
+  negativeCorrection = DEFAULT_ELEVATION_CORRECTION.negative,
+  useElevationCorrection = true,
+  correctionFactor = 1,
+} = {}) {
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return null;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return null;
+  if (!Number.isFinite(avgHr) || avgHr <= 0) return null;
+  if (!Number.isFinite(maxHr) || maxHr <= 0) return null;
+
+  const ascent = useElevationCorrection && Number.isFinite(ascentM) ? ascentM : 0;
+  const descent = useElevationCorrection && Number.isFinite(descentM) ? descentM : 0;
+  const correctedDistance = distanceMeters
+    + positiveCorrection * ascent
+    + negativeCorrection * descent;
+  if (!(correctedDistance > 0)) return null;
+
+  const speed = 60 * correctedDistance / durationSeconds;
+  const hrFraction = avgHr / maxHr;
+  const expectedFraction = Math.exp((hrFraction - 1.00466) / 0.68725);
+  if (!Number.isFinite(expectedFraction) || expectedFraction <= 0) return null;
+
+  const speedAt100 = speed / expectedFraction;
+  const value = -4.6 + 0.182253 * speedAt100 + 0.000104 * speedAt100 ** 2;
+  if (!Number.isFinite(value)) return null;
+  const factor = Number.isFinite(correctionFactor) ? correctionFactor : 1;
+  return Math.max(0, value) * factor;
+}
+
+function activityVo2max(activity, maxHr, options = {}) {
+  if (activity?.sport !== 'running') return null;
+  const stats = activity.stats || {};
+  return effectiveVo2max({
+    distanceMeters: stats.distance,
+    durationSeconds: stats.duration,
+    avgHr: stats.avgHr,
+    maxHr,
+    ascentM: stats.elevationGain,
+    descentM: stats.elevationLoss,
+    ...options,
+  });
+}
+
+return { DEFAULT_ELEVATION_CORRECTION, effectiveVo2max, activityVo2max };
+})();
+const __mod_js_settings_js = (() => {
+// App-level settings. The VO2max correction settings are the first group;
+// the same module is used by the modal and by the import/focus paths.
+
+const STORAGE_KEY = 'overlay-settings-v1';
+
+const DEFAULT_SETTINGS = Object.freeze({
+  vo2max: Object.freeze({
+    model: 'daniels-gilbert',
+    useElevationCorrection: true,
+    positiveElevation: 2,
+    negativeElevation: -1,
+    correctionFactor: 1,
+  }),
+});
+
+function finiteNumber(value, fallback, minimum, maximum) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < minimum || number > maximum) {
+    return fallback;
+  }
+  return number;
+}
+
+function normalizeSettings(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const vo2max = source.vo2max && typeof source.vo2max === 'object'
+    ? source.vo2max : {};
+  return {
+    vo2max: {
+      model: 'daniels-gilbert',
+      useElevationCorrection: vo2max.useElevationCorrection !== false,
+      positiveElevation: finiteNumber(
+        vo2max.positiveElevation,
+        DEFAULT_SETTINGS.vo2max.positiveElevation,
+        -20,
+        20,
+      ),
+      negativeElevation: finiteNumber(
+        vo2max.negativeElevation,
+        DEFAULT_SETTINGS.vo2max.negativeElevation,
+        -20,
+        20,
+      ),
+      correctionFactor: finiteNumber(
+        vo2max.correctionFactor,
+        DEFAULT_SETTINGS.vo2max.correctionFactor,
+        0.5,
+        2,
+      ),
+    },
+  };
+}
+
+function vo2maxOptions(settings) {
+  const vo2max = normalizeSettings(settings).vo2max;
+  return {
+    useElevationCorrection: vo2max.useElevationCorrection,
+    positiveCorrection: vo2max.positiveElevation,
+    negativeCorrection: vo2max.negativeElevation,
+    correctionFactor: vo2max.correctionFactor,
+  };
+}
+
+function readLocalSettings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? normalizeSettings(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readServerSettings() {
+  if (typeof location === 'undefined'
+    || (location.protocol !== 'http:' && location.protocol !== 'https:')) {
+    return null;
+  }
+  try {
+    const response = await fetch('api/settings', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return payload?.settings ? normalizeSettings(payload.settings) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadSettings() {
+  const server = await readServerSettings();
+  if (server) return { settings: server, server: true };
+  return {
+    settings: readLocalSettings() || normalizeSettings(DEFAULT_SETTINGS),
+    server: false,
+  };
+}
+
+async function persistSettings(settings, { server = false } = {}) {
+  const normalized = normalizeSettings(settings);
+  if (server) {
+    const response = await fetch('api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: normalized }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error || `Settings API error (${response.status})`);
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // The server copy is authoritative in served mode.
+    }
+    return { settings: normalized, server: true };
+  }
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  return { settings: normalized, server: false };
+}
+
+return { DEFAULT_SETTINGS, normalizeSettings, vo2maxOptions, loadSettings, persistSettings };
+})();
 const __mod_js_format_js = (() => {
 const { isRunLike } = __mod_js_model_js;
 // Number, date and unit formatting shared by the UI and the chart.
@@ -6760,7 +7114,9 @@ function buildSwimGroups(activity, stroke = null) {
 return { SWIM_STROKE_LABELS, SWIM_STROKE_OPTIONS, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER, isSwimActivity, swimIntervalType, buildSwimIntervals, buildSwimSummary, buildSwimGroups };
 })();
 const __mod_js_run_js = (() => {
+const { elevationGainLoss } = __mod_js_stats_js;
 // Run comparison helpers: recorded laps, 1 km split fallback, and route points.
+
 
 const RUN_INTERVAL_LABELS = {
   warmup: 'Warmup',
@@ -6852,6 +7208,10 @@ function deriveSplits(activity, splitMeters) {
     if (distance > 0 && timer > 0) {
       const avgCadence = meanCadence(samples, startDistance, endDistance);
       const totalCycles = avgCadence > 0 ? (avgCadence * timer) / 60 : null;
+      const segment = samples.filter(
+        (sample) => sample.dist >= startDistance && sample.dist <= endDistance,
+      );
+      const elevation = segment.length >= 2 ? elevationGainLoss(segment) : null;
       laps.push({
         index,
         type: 'run',
@@ -6863,7 +7223,8 @@ function deriveSplits(activity, splitMeters) {
         avgCadence,
         totalCycles,
         strideLength: totalCycles > 0 ? distance / (totalCycles * 2) : null,
-        ascent: null,
+        ascent: elevation ? elevation.gain : null,
+        descent: elevation ? elevation.loss : null,
       });
       index += 1;
     }
@@ -6913,6 +7274,7 @@ function buildRunLaps(activity, splitMeters = 1000) {
         totalCycles,
         strideLength,
         ascent: Number.isFinite(lap.ascent) ? lap.ascent : null,
+        descent: Number.isFinite(lap.descent) ? lap.descent : null,
       };
     });
 
@@ -7068,6 +7430,7 @@ function buildFocusPlots({
   colors,
   title = 'Plots',
   sport = 'generic',
+  vo2max = null,
 } = {}) {
   const validSeries = (Array.isArray(series) ? series : [])
     .map((item) => {
@@ -7094,6 +7457,7 @@ function buildFocusPlots({
       return {
         name: String(item?.name || ''),
         date: String(item?.date || ''),
+        maxHr: Number.isFinite(item?.maxHr) ? item.maxHr : null,
         color: item?.color || '#4DABF7',
         dash: Array.isArray(item?.dash) ? item.dash : [],
         samples,
@@ -7282,6 +7646,7 @@ function buildFocusPlots({
       unit: metric.unit || '',
       defaultMin: min,
       defaultMax: max,
+      vo2max,
       plot: {
         width: WIDTH,
         left: PAD.left,
@@ -7292,6 +7657,7 @@ function buildFocusPlots({
       series: pointsBySeries.map((entry) => ({
         name: entry.item.name,
         date: entry.item.date,
+        maxHr: entry.item.maxHr,
         color: entry.item.color,
         dash: entry.item.dash,
         intervals: entry.item.intervals.map((interval) => ({
@@ -7938,8 +8304,8 @@ function focusPlotScript() {
 
   const statsColumns = sport === 'run' ? [
     ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['hr', 'Avg HR'], ['elev', 'Elev. gain'], ['cadence', 'Cadence'],
-    ['stride', 'Stride'],
+    ['vo2max', 'VO2max'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
+    ['cadence', 'Cadence'], ['stride', 'Stride'],
   ] : sport === 'bike' ? [
     ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
     ['power', 'Avg power'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
@@ -7965,6 +8331,28 @@ function focusPlotScript() {
     if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
     const total = Math.round(secondsPerUnit);
     return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  };
+  const selectionVo2max = (distance, time, hr, maxHr, ascent, descent) => {
+    if (!(distance > 0) || !(time > 0) || !(hr > 0) || !(maxHr > 0)) return null;
+    const settings = (plotStates[0]?.data?.vo2max) || {};
+    const useElevation = settings.useElevationCorrection !== false;
+    const positive = Number.isFinite(settings.positiveCorrection)
+      ? settings.positiveCorrection : 2;
+    const negative = Number.isFinite(settings.negativeCorrection)
+      ? settings.negativeCorrection : -1;
+    const factor = Number.isFinite(settings.correctionFactor)
+      ? settings.correctionFactor : 1;
+    const corrected = distance + (useElevation
+      ? positive * (Number.isFinite(ascent) ? ascent : 0)
+        + negative * (Number.isFinite(descent) ? descent : 0)
+      : 0);
+    if (!(corrected > 0)) return null;
+    const speed = 60 * corrected / time;
+    const expected = Math.exp(((hr / maxHr) - 1.00466) / 0.68725);
+    if (!(expected > 0)) return null;
+    const speedAt100 = speed / expected;
+    const value = -4.6 + 0.182253 * speedAt100 + 0.000104 * speedAt100 ** 2;
+    return Number.isFinite(value) ? Math.max(0, value) * factor : null;
   };
   const computeSelectionStats = (series, start, end) => {
     const index = axisMode === 'distance' ? 1 : 0;
@@ -8000,10 +8388,13 @@ function focusPlotScript() {
       if (Number.isFinite(rows[i][5])) { cadenceSum += rows[i][5] * dt; cadenceWeight += dt; }
     }
     let elevation = 0;
+    let elevationLoss = 0;
     let elevationSeen = false;
     for (let i = 1; i < rows.length; i += 1) {
       if (Number.isFinite(rows[i][6]) && Number.isFinite(rows[i - 1][6])) {
-        elevation += Math.max(0, rows[i][6] - rows[i - 1][6]);
+        const delta = rows[i][6] - rows[i - 1][6];
+        if (delta > 0) elevation += delta;
+        else if (delta < 0) elevationLoss -= delta;
         elevationSeen = true;
       }
     }
@@ -8013,16 +8404,27 @@ function focusPlotScript() {
       : (sport === 'run' ? cadence * 2 : cadence);
     const stride = sport === 'run' && runCadence > 0 && time > 0
       ? distance / (runCadence * (time / 60)) : null;
+    const hr = hrWeight > 0 ? hrSum / hrWeight : null;
     return {
       distance,
       time,
       speed,
       pace: speed > 0 ? (sport === 'swim' ? 100 / speed : 1000 / speed) : null,
-      hr: hrWeight > 0 ? hrSum / hrWeight : null,
+      hr,
       power: powerWeight > 0 ? powerSum / powerWeight : null,
       cadence: runCadence,
       elev: elevationSeen ? elevation : null,
       stride,
+      vo2max: sport === 'run'
+        ? selectionVo2max(
+          distance,
+          time,
+          hr,
+          series.maxHr,
+          elevationSeen ? elevation : 0,
+          elevationSeen ? elevationLoss : 0,
+        )
+        : null,
     };
   };
   const statText = (key, stats) => {
@@ -8033,6 +8435,7 @@ function focusPlotScript() {
     if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) + ' km/h' : '—';
     if (key === 'power') return Number.isFinite(stats.power) ? Math.round(stats.power) + ' W' : '—';
     if (key === 'hr') return Number.isFinite(stats.hr) ? Math.round(stats.hr) + ' bpm' : '—';
+    if (key === 'vo2max') return Number.isFinite(stats.vo2max) ? stats.vo2max.toFixed(1) : '—';
     if (key === 'elev') return Number.isFinite(stats.elev) ? Math.round(stats.elev) + ' m' : '—';
     if (key === 'cadence') {
       if (!Number.isFinite(stats.cadence)) return '—';
@@ -8160,8 +8563,10 @@ return { clockLabel, paceLabel, numberLabel, decimalLabel, intervalsWithTimes, b
 const __mod_js_workout_intervals_js = (() => {
 const { RUN_INTERVAL_LABELS } = __mod_js_run_js;
 const { SWIM_INTERVAL_LABELS } = __mod_js_swim_js;
+const { elevationGainLoss } = __mod_js_stats_js;
 // Expand a saved workout template into per-activity intervals. The bike path
 // has its own power-oriented summarizer; runs and swims share this module.
+
 
 
 
@@ -8318,6 +8723,10 @@ function buildRunWorkoutLaps(activity, template) {
     const totalCycles = avgCadence > 0 && timer > 0 ? (avgCadence * timer) / 60 : null;
     const strideLength = distance > 0 && totalCycles > 0
       ? distance / (totalCycles * 2) : null;
+    const segmentSamples = samples.filter(
+      (sample) => sample.elapsed >= segment.start && sample.elapsed <= segment.end,
+    );
+    const elevation = elevationGainLoss(segmentSamples);
     return {
       index: index + 1,
       type,
@@ -8329,7 +8738,8 @@ function buildRunWorkoutLaps(activity, template) {
       avgCadence,
       totalCycles,
       strideLength,
-      ascent: null,
+      ascent: elevation.gain,
+      descent: elevation.loss,
     };
   });
   return { source: 'workout', template: template?.slug || '', laps };
@@ -8364,11 +8774,15 @@ return { buildRunWorkoutLaps, buildSwimWorkoutIntervals };
 })();
 const __mod_js_runcompare_js = (() => {
 const { activityDuration, buildRunLaps, buildRunRoute, RUN_INTERVAL_LABELS, RUN_INTERVAL_ORDER } = __mod_js_run_js;
+const { effectiveVo2max } = __mod_js_vo2max_js;
+const { maxHrAt } = __mod_js_athlete_profile_js;
 const { displayCadence, escapeHtml, fmtDate, fmtDistance, fmtDuration, fmtElevation, fmtPaceOrSpeed } = __mod_js_format_js;
 const { buildFocusPlots, focusPlotCss, focusPlotScript, intervalsWithTimes, numberLabel, paceLabel } = __mod_js_focusplots_js;
 const { DEFAULT_CADENCE_MIN, DEFAULT_HR_MIN, DEFAULT_PACE_MAX } = __mod_js_plot_axis_js;
 const { buildRunWorkoutLaps } = __mod_js_workout_intervals_js;
 // Self-contained run-comparison window for 2–4 activities.
+
+
 
 
 
@@ -8388,6 +8802,8 @@ function buildRunCompareHtml(activities, {
   palette = [],
   templates = [],
   attachments = {},
+  athleteProfile = null,
+  vo2maxSettings = null,
 } = {}) {
   const runs = activities.map((activity, index) => {
     const entry = palette.length ? palette[index % palette.length] : null;
@@ -8396,6 +8812,22 @@ function buildRunCompareHtml(activities, {
     const template = templates.find((candidate) => candidate.slug === wantedSlug) || null;
     const workout = template ? buildRunWorkoutLaps(activity, template) : null;
     const laps = workout?.laps?.length ? workout : buildRunLaps(activity);
+    const maxHr = maxHrAt(athleteProfile, activity.date);
+    const lapsWithVo2max = {
+      ...laps,
+      laps: laps.laps.map((lap) => ({
+        ...lap,
+        vo2max: effectiveVo2max({
+          distanceMeters: lap.distance,
+          durationSeconds: lap.timer,
+          avgHr: lap.avgHr,
+          maxHr,
+          ascentM: lap.ascent,
+          descentM: lap.descent,
+          ...(vo2maxSettings || {}),
+        }),
+      })),
+    };
     return {
       activity,
       activityKey,
@@ -8403,7 +8835,8 @@ function buildRunCompareHtml(activities, {
       templateName: template?.name || '',
       color: entry?.color || activity.color || '#4DABF7',
       dash: [...(entry?.dash || activity.dash || [])],
-      laps,
+      laps: lapsWithVo2max,
+      maxHr,
       duration: activityDuration(activity) ?? activity.stats?.duration ?? 0,
       route: buildRunRoute(activity),
     };
@@ -8483,6 +8916,7 @@ function buildRunCompareHtml(activities, {
     ['dist', 'Length'],
     ['time', 'Time'],
     ['pace', 'Pace'],
+    ['vo2max', 'VO2max'],
     ['hr', 'HR'],
     ['cadence', 'Cadence'],
     ...(hasStride ? [['stride', 'Stride']] : []),
@@ -8497,20 +8931,23 @@ function buildRunCompareHtml(activities, {
     return `<td data-col="${col}" data-lap-type="${lap.type}">
       <span class="lap-value">${escapeHtml(value)}</span><span class="lap-off">—</span></td>`;
   };
-  const lapTypeCell = (lap, runIndex) => {
+  const lapTypeCell = (lap, runIndex, maxHr) => {
     if (!lap) return '<td class="muted" data-col="type">—</td>';
     return `<td data-col="type" data-lap-type="${lap.type}" data-run="${runIndex}"
       data-distance="${dataNumber(lap.distance)}" data-timer="${dataNumber(lap.timer)}"
       data-hr="${dataNumber(lap.avgHr)}" data-cadence="${dataNumber(lap.avgCadence)}"
-      data-stride="${dataNumber(lap.strideLength)}">
+      data-stride="${dataNumber(lap.strideLength)}"
+      data-ascent="${dataNumber(lap.ascent)}" data-descent="${dataNumber(lap.descent)}"
+      data-max-hr="${dataNumber(maxHr)}">
       <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>`;
   };
-  const lapCells = (lap, runIndex) => {
+  const lapCells = (lap, runIndex, maxHr) => {
     if (!lap) {
-      return `${lapTypeCell(null, runIndex)}
+      return `${lapTypeCell(null, runIndex, maxHr)}
         ${lapValueCell(null, 'dist', '—')}
         ${lapValueCell(null, 'time', '—')}
         ${lapValueCell(null, 'pace', '—')}
+        ${lapValueCell(null, 'vo2max', '—')}
         ${lapValueCell(null, 'hr', '—')}
         ${lapValueCell(null, 'cadence', '—')}
         ${hasStride ? lapValueCell(null, 'stride', '—') : ''}`;
@@ -8519,15 +8956,17 @@ function buildRunCompareHtml(activities, {
     const pace = lap.distance > 0 && lap.timer > 0
       ? fmtPaceOrSpeed(lap.distance / lap.timer, 'running')
       : '—';
+    const vo2max = Number.isFinite(lap.vo2max) ? lap.vo2max.toFixed(1) : '—';
     const hr = Number.isFinite(lap.avgHr) ? Math.round(lap.avgHr) : '—';
     const cadence = Number.isFinite(lap.avgCadence)
       ? Math.round(displayCadence(lap.avgCadence, 'running'))
       : '—';
     const stride = fmtStride(lap.strideLength);
-    return `${lapTypeCell(lap, runIndex)}
+    return `${lapTypeCell(lap, runIndex, maxHr)}
       ${lapValueCell(lap, 'dist', fmtIntervalLength(lap.distance))}
       ${lapValueCell(lap, 'time', timer)}
       ${lapValueCell(lap, 'pace', pace)}
+      ${lapValueCell(lap, 'vo2max', vo2max)}
       ${lapValueCell(lap, 'hr', hr)}
       ${lapValueCell(lap, 'cadence', cadence)}
       ${hasStride ? lapValueCell(lap, 'stride', stride) : ''}`;
@@ -8553,7 +8992,7 @@ function buildRunCompareHtml(activities, {
         <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
         <td data-col="cum">${Number.isFinite(cumulative)
           ? escapeHtml(fmtDistance(cumulative)) : '—'}</td>
-        ${lapCells(lap, runIndex)}
+        ${lapCells(lap, runIndex, run.maxHr)}
       </tr>`;
     }).join('');
   }).join('');
@@ -8567,11 +9006,15 @@ function buildRunCompareHtml(activities, {
     let cadenceTime = 0;
     let strideSum = 0;
     let strideDistance = 0;
+    let ascent = 0;
+    let descent = 0;
     for (const lap of run.laps.laps) {
       const lapDistance = Number.isFinite(lap.distance) ? lap.distance : 0;
       const lapTimer = Number.isFinite(lap.timer) ? lap.timer : 0;
       distance += lapDistance;
       timer += lapTimer;
+      if (Number.isFinite(lap.ascent)) ascent += lap.ascent;
+      if (Number.isFinite(lap.descent)) descent += lap.descent;
       if (Number.isFinite(lap.avgHr) && lapTimer > 0) {
         hrSum += lap.avgHr * lapTimer;
         hrTime += lapTimer;
@@ -8586,9 +9029,9 @@ function buildRunCompareHtml(activities, {
       }
     }
     const stats = run.activity.stats || {};
-    const hr = Number.isFinite(stats.avgHr)
-      ? stats.avgHr
-      : (hrTime > 0 ? hrSum / hrTime : null);
+    const hr = hrTime > 0
+      ? hrSum / hrTime
+      : (Number.isFinite(stats.avgHr) ? stats.avgHr : null);
     const rawCadence = Number.isFinite(stats.avgCadence)
       ? stats.avgCadence
       : (cadenceTime > 0 ? cadenceSum / cadenceTime : null);
@@ -8599,6 +9042,15 @@ function buildRunCompareHtml(activities, {
       hr,
       cadence: displayCadence(rawCadence, 'running'),
       stride: strideDistance > 0 ? strideSum / strideDistance : null,
+      vo2max: effectiveVo2max({
+        distanceMeters: distance,
+        durationSeconds: timer,
+        avgHr: hr,
+        maxHr: run.maxHr,
+        ascentM: ascent,
+        descentM: descent,
+        ...(vo2maxSettings || {}),
+      }),
     };
   };
   const summaryCellsForRun = (run, runIndex) => {
@@ -8606,6 +9058,8 @@ function buildRunCompareHtml(activities, {
     return `<td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
       <td data-col="time" data-sum-run="${runIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
       <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceOrSpeed(summary.pace, 'running'))}</td>
+      <td data-col="vo2max" data-sum-run="${runIndex}" data-sum-metric="vo2max">${Number.isFinite(summary.vo2max)
+        ? summary.vo2max.toFixed(1) : '—'}</td>
       <td data-col="hr" data-sum-run="${runIndex}" data-sum-metric="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
       <td data-col="cadence" data-sum-run="${runIndex}" data-sum-metric="cadence">${Number.isFinite(summary.cadence) && summary.cadence > 0
         ? Math.round(summary.cadence) : '—'}</td>
@@ -8619,11 +9073,13 @@ function buildRunCompareHtml(activities, {
   const summaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
     + '<th data-col="dist">Distance</th>'
     + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
+    + '<th data-col="vo2max">VO2max</th>'
     + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
     + (hasStride ? '<th data-col="stride">Stride</th>' : '');
   const lapHeaders = '<th data-col="cum">Cum. dist</th>'
     + '<th data-col="type">Type</th><th data-col="dist">Length</th>'
     + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
+    + '<th data-col="vo2max">VO2max</th>'
     + '<th data-col="hr">HR</th>'
     + '<th data-col="cadence" title="steps per minute">Cadence</th>'
     + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '');
@@ -8860,6 +9316,7 @@ function buildRunCompareHtml(activities, {
     series: runs.map((run) => ({
       name: run.activity.name,
       date: fmtDate(run.activity.date),
+      maxHr: run.maxHr,
       color: run.color,
       dash: run.dash,
       samples: run.activity.samples || [],
@@ -8869,6 +9326,7 @@ function buildRunCompareHtml(activities, {
     typeColors: RUN_TYPE_COLORS,
     colors,
     sport: 'run',
+    vo2max: vo2maxSettings,
   });
   return `<!doctype html>
 <html lang="en">
@@ -9089,6 +9547,28 @@ ${mapScript}
     return minutes + ':' + pad2(secs) + ' /km';
   };
   const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
+  const vo2maxSettings = ${JSON.stringify(vo2maxSettings || {})};
+  const summaryVo2max = (distance, timer, hr, maxHr, ascent, descent) => {
+    if (!(distance > 0) || !(timer > 0) || !(hr > 0) || !(maxHr > 0)) return null;
+    const useElevation = vo2maxSettings.useElevationCorrection !== false;
+    const positive = Number.isFinite(vo2maxSettings.positiveCorrection)
+      ? vo2maxSettings.positiveCorrection : 2;
+    const negative = Number.isFinite(vo2maxSettings.negativeCorrection)
+      ? vo2maxSettings.negativeCorrection : -1;
+    const factor = Number.isFinite(vo2maxSettings.correctionFactor)
+      ? vo2maxSettings.correctionFactor : 1;
+    const corrected = distance + (useElevation
+      ? positive * (Number.isFinite(ascent) ? ascent : 0)
+        + negative * (Number.isFinite(descent) ? descent : 0)
+      : 0);
+    if (!(corrected > 0)) return null;
+    const speed = 60 * corrected / timer;
+    const expected = Math.exp(((hr / maxHr) - 1.00466) / 0.68725);
+    if (!(expected > 0)) return null;
+    const speedAt100 = speed / expected;
+    const value = -4.6 + 0.182253 * speedAt100 + 0.000104 * speedAt100 ** 2;
+    return Number.isFinite(value) ? Math.max(0, value) * factor : null;
+  };
   const setSummary = (run, metric, text) => {
     const cell = document.querySelector(
       '.summary-row [data-sum-run="' + run + '"][data-sum-metric="' + metric + '"]',
@@ -9109,6 +9589,9 @@ ${mapScript}
       let cadenceWeight = 0;
       let strideSum = 0;
       let strideDistance = 0;
+      let ascent = 0;
+      let descent = 0;
+      let maxHr = null;
       let visible = 0;
       for (const cell of document.querySelectorAll(
         '.lap-table tbody tr:not(.summary-row) [data-col="type"][data-run="' + run + '"]',
@@ -9119,6 +9602,14 @@ ${mapScript}
         const lapTimer = num(cell.dataset.timer);
         if (Number.isFinite(lapDistance)) distance += lapDistance;
         if (Number.isFinite(lapTimer)) timer += lapTimer;
+        const lapAscent = num(cell.dataset.ascent);
+        const lapDescent = num(cell.dataset.descent);
+        if (Number.isFinite(lapAscent)) ascent += lapAscent;
+        if (Number.isFinite(lapDescent)) descent += lapDescent;
+        if (maxHr === null) {
+          const value = num(cell.dataset.maxHr);
+          if (Number.isFinite(value)) maxHr = value;
+        }
         const hr = num(cell.dataset.hr);
         if (Number.isFinite(hr) && Number.isFinite(lapTimer) && lapTimer > 0) {
           hrSum += hr * lapTimer;
@@ -9136,15 +9627,18 @@ ${mapScript}
         }
       }
       if (!visible) {
-        for (const metric of ['dist', 'time', 'pace', 'hr', 'cadence', 'stride']) {
+        for (const metric of ['dist', 'time', 'pace', 'vo2max', 'hr', 'cadence', 'stride']) {
           setSummary(run, metric, '—');
         }
         continue;
       }
+      const hrValue = hrWeight > 0 ? hrSum / hrWeight : null;
+      const vo2max = summaryVo2max(distance, timer, hrValue, maxHr, ascent, descent);
       setSummary(run, 'dist', fmtDistance(distance));
       setSummary(run, 'time', fmtDuration(timer));
       setSummary(run, 'pace', fmtPace(distance > 0 && timer > 0 ? (timer / distance) * 1000 : null));
-      setSummary(run, 'hr', hrWeight > 0 ? String(Math.round(hrSum / hrWeight)) : '—');
+      setSummary(run, 'vo2max', Number.isFinite(vo2max) ? vo2max.toFixed(1) : '—');
+      setSummary(run, 'hr', Number.isFinite(hrValue) ? String(Math.round(hrValue)) : '—');
       setSummary(run, 'cadence', cadenceWeight > 0
         ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
       setSummary(run, 'stride', strideDistance > 0
@@ -12690,6 +13184,9 @@ const { parseFileBuffer } = __mod_js_parse_js;
 const { normalizeActivity, isRunLike } = __mod_js_model_js;
 const { activityMetadataFromIndex } = __mod_js_metadata_js;
 const { makeDemoActivities } = __mod_js_demo_js;
+const { loadAthleteProfile, maxHrAt } = __mod_js_athlete_profile_js;
+const { activityVo2max } = __mod_js_vo2max_js;
+const { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } = __mod_js_settings_js;
 const { OverlayChart, METRICS } = __mod_js_chart_js;
 const { buildSwimGroups, buildSwimIntervals, buildSwimSummary, isSwimActivity, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } = __mod_js_swim_js;
 const { buildRunCompareHtml } = __mod_js_runcompare_js;
@@ -12710,6 +13207,9 @@ const { activityTypeKey, activityTypeLabel } = __mod_js_activity_type_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
+
+
 
 
 
@@ -13132,6 +13632,7 @@ const STAT_LABELS = {
   power: ['Power', 'avg / NP / max · W'],
   speed: ['Speed', 'average'],
   pace: ['Pace', 'average'],
+  vo2max: ['VO2max', 'mL/kg/min'],
   paceSpeed: ['Speed / pace', 'average'],
   elevation: ['Elev. gain', 'meters'],
   cadence: ['Cadence', 'rpm'],
@@ -13159,6 +13660,7 @@ function statsColumns(schema, activities) {
     || Number.isFinite(activity.stats?.normalizedPower)
     || Number.isFinite(activity.stats?.maxPower)
   ));
+  const hasRunning = activities.some((activity) => activity.sport === 'running');
   const columns = ['activity', 'date', 'time', 'distance'];
 
   if (schema === 'swim') {
@@ -13166,7 +13668,9 @@ function statsColumns(schema, activities) {
   } else if (schema === 'run') {
     columns.push('hr');
     if (hasPower) columns.push('power');
-    columns.push('pace', 'elevation', 'cadence');
+    columns.push('pace');
+    if (hasRunning) columns.push('vo2max');
+    columns.push('elevation', 'cadence');
   } else if (schema === 'bike') {
     columns.push('hr');
     if (hasPower) columns.push('power');
@@ -13174,7 +13678,9 @@ function statsColumns(schema, activities) {
   } else {
     columns.push('hr');
     if (hasPower) columns.push('power');
-    columns.push('paceSpeed', 'elevation', 'cadence');
+    columns.push('paceSpeed');
+    if (hasRunning) columns.push('vo2max');
+    columns.push('elevation', 'cadence');
   }
 
   columns.push('calories');
@@ -13204,6 +13710,8 @@ function sortValue(activity, key) {
       return stats.avgSpeed;
     case 'pace':
       return paceSortValue(stats.avgSpeed);
+    case 'vo2max':
+      return stats.vo2max;
     case 'paceSpeed':
       if (activity.sport === 'swimming') {
         return buildSwimSummary(activity).avgPace;
@@ -13507,6 +14015,8 @@ function updateStats() {
           }
           return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         }
+        case 'vo2max':
+          return `<td>${decimal(stats.vo2max)}</td>`;
         case 'elevation':
           return `<td>${escapeHtml(fmtElevation(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
         case 'cadence': {
@@ -13759,12 +14269,27 @@ async function renderRunCompareWindow() {
   } catch (error) {
     console.warn('Workout data unavailable:', error.message);
   }
+  let athleteProfile = null;
+  try {
+    athleteProfile = await loadAthleteProfile();
+  } catch (error) {
+    console.warn('Athlete profile unavailable:', error.message);
+  }
+  let vo2maxSettings = null;
+  try {
+    const { settings } = await loadSettings();
+    vo2maxSettings = vo2maxOptions(settings);
+  } catch (error) {
+    console.warn('VO2max settings unavailable:', error.message);
+  }
   context.win.document.open();
   context.win.document.write(buildRunCompareHtml(selected, {
     dark: currentTheme() === 'dark',
     palette: activeFocusPalette(),
     templates: workoutData.templates,
     attachments: workoutData.attachments,
+    athleteProfile,
+    vo2maxSettings,
   }));
   context.win.document.close();
 }
@@ -13931,6 +14456,119 @@ function closeWorkoutsEditor() {
   if (!modal) return;
   modal.hidden = true;
   document.body.classList.remove('is-workouts-open');
+}
+
+let settingsServer = false;
+
+function settingsFields() {
+  return {
+    modal: document.querySelector('#settings-modal'),
+    form: document.querySelector('#settings-form'),
+    useElevation: document.querySelector('#settings-use-elevation'),
+    positive: document.querySelector('#settings-positive'),
+    negative: document.querySelector('#settings-negative'),
+    factor: document.querySelector('#settings-factor'),
+    status: document.querySelector('#settings-status'),
+    note: document.querySelector('#settings-storage-note'),
+  };
+}
+
+function setSettingsStatus(message, isError = false) {
+  const { status } = settingsFields();
+  if (!status) return;
+  status.textContent = message || '';
+  status.classList.toggle('is-error', Boolean(isError));
+}
+
+function fillSettingsForm(settings) {
+  const fields = settingsFields();
+  if (!fields.useElevation) return;
+  fields.useElevation.checked = settings.vo2max.useElevationCorrection;
+  fields.positive.value = settings.vo2max.positiveElevation;
+  fields.negative.value = settings.vo2max.negativeElevation;
+  fields.factor.value = settings.vo2max.correctionFactor;
+}
+
+async function openSettings() {
+  const { modal, note } = settingsFields();
+  if (!modal) return;
+  const { settings, server } = await loadSettings();
+  settingsServer = server;
+  fillSettingsForm(settings);
+  if (note) {
+    note.textContent = server
+      ? 'Saved in profile/settings.json on the local server.'
+      : 'Saved in this browser.';
+  }
+  setSettingsStatus('');
+  modal.hidden = false;
+  document.body.classList.add('is-settings-open');
+  document.querySelector('#settings-positive')?.focus();
+}
+
+function closeSettings() {
+  const { modal } = settingsFields();
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.classList.remove('is-settings-open');
+}
+
+async function recalculateVo2max(settings) {
+  const athleteProfile = await loadAthleteProfile().catch(() => null);
+  const options = vo2maxOptions(settings);
+  for (const activity of state.activities) {
+    if (activity.sport !== 'running') continue;
+    activity.stats = activity.stats || {};
+    activity.stats.vo2max = activityVo2max(
+      activity,
+      maxHrAt(athleteProfile, activity.date),
+      options,
+    );
+    if (activity.summary) activity.summary = buildActivitySummary(activity);
+  }
+  updateStats();
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const fields = settingsFields();
+  if (!fields.form) return;
+  const positive = Number(fields.positive.value);
+  const negative = Number(fields.negative.value);
+  const factor = Number(fields.factor.value);
+  if (!Number.isFinite(positive) || positive < -20 || positive > 20) {
+    setSettingsStatus('Ascent correction must be between -20 and 20 m/m', true);
+    return;
+  }
+  if (!Number.isFinite(negative) || negative < -20 || negative > 20) {
+    setSettingsStatus('Descent correction must be between -20 and 20 m/m', true);
+    return;
+  }
+  if (!Number.isFinite(factor) || factor < 0.5 || factor > 2) {
+    setSettingsStatus('Display factor must be between 0.5 and 2', true);
+    return;
+  }
+  const settings = normalizeSettings({
+    vo2max: {
+      useElevationCorrection: fields.useElevation.checked,
+      positiveElevation: positive,
+      negativeElevation: negative,
+      correctionFactor: factor,
+    },
+  });
+  try {
+    const result = await persistSettings(settings, { server: settingsServer });
+    settingsServer = result.server;
+    if (fields.note) {
+      fields.note.textContent = result.server
+        ? 'Saved in profile/settings.json on the local server.'
+        : 'Saved in this browser.';
+    }
+    await recalculateVo2max(result.settings);
+    setSettingsStatus('Settings saved. Loaded runs recalculated; reopen focus windows to apply.');
+  } catch (error) {
+    setSettingsStatus(`Could not save settings: ${error.message}`, true);
+  }
 }
 
 let swimCompareState = null;
@@ -15159,6 +15797,8 @@ async function handleFiles(fileList) {
     // Let the browser paint the busy state before the first parse.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const metadata = await readIndexMetadata(allFiles);
+    const athleteProfile = await loadAthleteProfile();
+    const { settings } = await loadSettings();
 
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
@@ -15185,6 +15825,13 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          if (activity.sport === 'running') {
+            activity.stats.vo2max = activityVo2max(
+              activity,
+              maxHrAt(athleteProfile, activity.date),
+              vo2maxOptions(settings),
+            );
+          }
           activity.summary = buildActivitySummary(activity);
           activity.detailLoaded = true;
           rawActivityFiles.set(activity.id, raw);
@@ -15744,6 +16391,21 @@ function bindEvents() {
       }
     });
   }
+
+  const settingsModal = document.querySelector('#settings-modal');
+  document.querySelector('#settings-toggle')?.addEventListener('click', openSettings);
+  if (settingsModal) {
+    for (const button of settingsModal.querySelectorAll('[data-close-settings]')) {
+      button.addEventListener('click', closeSettings);
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !settingsModal.hidden) {
+        event.preventDefault();
+        closeSettings();
+      }
+    });
+  }
+  document.querySelector('#settings-form')?.addEventListener('submit', saveSettings);
   els.hideAll.addEventListener('click', () => {
     if (!state.activities.length) return;
     const allHidden = state.activities.every(

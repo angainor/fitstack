@@ -20,6 +20,7 @@ ACTIVITIES = ROOT / "data" / "activities"
 ACTIVITY_CACHE = ROOT / "data" / "activity-cache"
 PROFILE = ROOT / "profile"
 PROFILE_FILE = PROFILE / "athlete.json"
+SETTINGS_FILE = PROFILE / "settings.json"
 INTERVAL_TYPES = {"warmup", "work", "recovery", "cooldown", "rest"}
 SEX_VALUES = {"", "female", "male", "other"}
 CACHE_ID_RE = re.compile(r"^[0-9a-f]{64}\.(?:fit|tcx|gpx|zip)$")
@@ -183,6 +184,60 @@ def read_profile() -> dict:
         return normalize_profile(payload)
     except ValueError:
         return default_profile()
+
+
+def default_settings() -> dict:
+    return {
+        "vo2max": {
+            "model": "daniels-gilbert",
+            "useElevationCorrection": True,
+            "positiveElevation": 2,
+            "negativeElevation": -1,
+            "correctionFactor": 1.0,
+        }
+    }
+
+
+def normalize_settings(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("Settings must be an object")
+    vo2max = payload.get("vo2max")
+    if not isinstance(vo2max, dict):
+        vo2max = {}
+    use_elevation = vo2max.get("useElevationCorrection", True)
+    if not isinstance(use_elevation, bool):
+        raise ValueError("useElevationCorrection must be a boolean")
+    positive = vo2max.get("positiveElevation", 5)
+    negative = vo2max.get("negativeElevation", -4)
+    factor = vo2max.get("correctionFactor", 1.0)
+    for value, label, minimum, maximum in (
+        (positive, "positiveElevation", -20, 20),
+        (negative, "negativeElevation", -20, 20),
+        (factor, "correctionFactor", 0.5, 2),
+    ):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{label} must be a number")
+        if value < minimum or value > maximum:
+            raise ValueError(f"{label} must be between {minimum} and {maximum}")
+    return {
+        "vo2max": {
+            "model": "daniels-gilbert",
+            "useElevationCorrection": use_elevation,
+            "positiveElevation": float(positive),
+            "negativeElevation": float(negative),
+            "correctionFactor": float(factor),
+        }
+    }
+
+
+def read_settings() -> dict:
+    payload = read_json(SETTINGS_FILE, None)
+    if not isinstance(payload, dict):
+        return default_settings()
+    try:
+        return normalize_settings(payload)
+    except ValueError:
+        return default_settings()
 
 
 def read_json(path: Path, default):
@@ -413,6 +468,9 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
         if path == "/api/profile":
             self.send_json(200, {"profile": read_profile()})
             return
+        if path == "/api/settings":
+            self.send_json(200, {"settings": read_settings()})
+            return
         cache_prefix = "/api/activity-cache/"
         if path.startswith(cache_prefix):
             file_id = unquote(path[len(cache_prefix):])
@@ -534,6 +592,13 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
                 normalized = normalize_profile(raw)
                 write_json(PROFILE_FILE, normalized)
                 self.send_json(200, {"profile": normalized})
+                return
+            if path == "/api/settings":
+                payload = self.read_body()
+                raw = payload.get("settings") if isinstance(payload, dict) and "settings" in payload else payload
+                normalized = normalize_settings(raw)
+                write_json(SETTINGS_FILE, normalized)
+                self.send_json(200, {"settings": normalized})
                 return
             if path == "/api/comparisons":
                 payload = self.read_body()

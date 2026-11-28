@@ -7,6 +7,8 @@ import {
   RUN_INTERVAL_LABELS,
   RUN_INTERVAL_ORDER,
 } from './run.js';
+import { effectiveVo2max } from './vo2max.js';
+import { maxHrAt } from './athlete-profile.js';
 import {
   displayCadence,
   escapeHtml,
@@ -44,6 +46,8 @@ export function buildRunCompareHtml(activities, {
   palette = [],
   templates = [],
   attachments = {},
+  athleteProfile = null,
+  vo2maxSettings = null,
 } = {}) {
   const runs = activities.map((activity, index) => {
     const entry = palette.length ? palette[index % palette.length] : null;
@@ -52,6 +56,22 @@ export function buildRunCompareHtml(activities, {
     const template = templates.find((candidate) => candidate.slug === wantedSlug) || null;
     const workout = template ? buildRunWorkoutLaps(activity, template) : null;
     const laps = workout?.laps?.length ? workout : buildRunLaps(activity);
+    const maxHr = maxHrAt(athleteProfile, activity.date);
+    const lapsWithVo2max = {
+      ...laps,
+      laps: laps.laps.map((lap) => ({
+        ...lap,
+        vo2max: effectiveVo2max({
+          distanceMeters: lap.distance,
+          durationSeconds: lap.timer,
+          avgHr: lap.avgHr,
+          maxHr,
+          ascentM: lap.ascent,
+          descentM: lap.descent,
+          ...(vo2maxSettings || {}),
+        }),
+      })),
+    };
     return {
       activity,
       activityKey,
@@ -59,7 +79,8 @@ export function buildRunCompareHtml(activities, {
       templateName: template?.name || '',
       color: entry?.color || activity.color || '#4DABF7',
       dash: [...(entry?.dash || activity.dash || [])],
-      laps,
+      laps: lapsWithVo2max,
+      maxHr,
       duration: activityDuration(activity) ?? activity.stats?.duration ?? 0,
       route: buildRunRoute(activity),
     };
@@ -139,6 +160,7 @@ export function buildRunCompareHtml(activities, {
     ['dist', 'Length'],
     ['time', 'Time'],
     ['pace', 'Pace'],
+    ['vo2max', 'VO2max'],
     ['hr', 'HR'],
     ['cadence', 'Cadence'],
     ...(hasStride ? [['stride', 'Stride']] : []),
@@ -153,20 +175,23 @@ export function buildRunCompareHtml(activities, {
     return `<td data-col="${col}" data-lap-type="${lap.type}">
       <span class="lap-value">${escapeHtml(value)}</span><span class="lap-off">—</span></td>`;
   };
-  const lapTypeCell = (lap, runIndex) => {
+  const lapTypeCell = (lap, runIndex, maxHr) => {
     if (!lap) return '<td class="muted" data-col="type">—</td>';
     return `<td data-col="type" data-lap-type="${lap.type}" data-run="${runIndex}"
       data-distance="${dataNumber(lap.distance)}" data-timer="${dataNumber(lap.timer)}"
       data-hr="${dataNumber(lap.avgHr)}" data-cadence="${dataNumber(lap.avgCadence)}"
-      data-stride="${dataNumber(lap.strideLength)}">
+      data-stride="${dataNumber(lap.strideLength)}"
+      data-ascent="${dataNumber(lap.ascent)}" data-descent="${dataNumber(lap.descent)}"
+      data-max-hr="${dataNumber(maxHr)}">
       <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>`;
   };
-  const lapCells = (lap, runIndex) => {
+  const lapCells = (lap, runIndex, maxHr) => {
     if (!lap) {
-      return `${lapTypeCell(null, runIndex)}
+      return `${lapTypeCell(null, runIndex, maxHr)}
         ${lapValueCell(null, 'dist', '—')}
         ${lapValueCell(null, 'time', '—')}
         ${lapValueCell(null, 'pace', '—')}
+        ${lapValueCell(null, 'vo2max', '—')}
         ${lapValueCell(null, 'hr', '—')}
         ${lapValueCell(null, 'cadence', '—')}
         ${hasStride ? lapValueCell(null, 'stride', '—') : ''}`;
@@ -175,15 +200,17 @@ export function buildRunCompareHtml(activities, {
     const pace = lap.distance > 0 && lap.timer > 0
       ? fmtPaceOrSpeed(lap.distance / lap.timer, 'running')
       : '—';
+    const vo2max = Number.isFinite(lap.vo2max) ? lap.vo2max.toFixed(1) : '—';
     const hr = Number.isFinite(lap.avgHr) ? Math.round(lap.avgHr) : '—';
     const cadence = Number.isFinite(lap.avgCadence)
       ? Math.round(displayCadence(lap.avgCadence, 'running'))
       : '—';
     const stride = fmtStride(lap.strideLength);
-    return `${lapTypeCell(lap, runIndex)}
+    return `${lapTypeCell(lap, runIndex, maxHr)}
       ${lapValueCell(lap, 'dist', fmtIntervalLength(lap.distance))}
       ${lapValueCell(lap, 'time', timer)}
       ${lapValueCell(lap, 'pace', pace)}
+      ${lapValueCell(lap, 'vo2max', vo2max)}
       ${lapValueCell(lap, 'hr', hr)}
       ${lapValueCell(lap, 'cadence', cadence)}
       ${hasStride ? lapValueCell(lap, 'stride', stride) : ''}`;
@@ -209,7 +236,7 @@ export function buildRunCompareHtml(activities, {
         <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
         <td data-col="cum">${Number.isFinite(cumulative)
           ? escapeHtml(fmtDistance(cumulative)) : '—'}</td>
-        ${lapCells(lap, runIndex)}
+        ${lapCells(lap, runIndex, run.maxHr)}
       </tr>`;
     }).join('');
   }).join('');
@@ -223,11 +250,15 @@ export function buildRunCompareHtml(activities, {
     let cadenceTime = 0;
     let strideSum = 0;
     let strideDistance = 0;
+    let ascent = 0;
+    let descent = 0;
     for (const lap of run.laps.laps) {
       const lapDistance = Number.isFinite(lap.distance) ? lap.distance : 0;
       const lapTimer = Number.isFinite(lap.timer) ? lap.timer : 0;
       distance += lapDistance;
       timer += lapTimer;
+      if (Number.isFinite(lap.ascent)) ascent += lap.ascent;
+      if (Number.isFinite(lap.descent)) descent += lap.descent;
       if (Number.isFinite(lap.avgHr) && lapTimer > 0) {
         hrSum += lap.avgHr * lapTimer;
         hrTime += lapTimer;
@@ -242,9 +273,9 @@ export function buildRunCompareHtml(activities, {
       }
     }
     const stats = run.activity.stats || {};
-    const hr = Number.isFinite(stats.avgHr)
-      ? stats.avgHr
-      : (hrTime > 0 ? hrSum / hrTime : null);
+    const hr = hrTime > 0
+      ? hrSum / hrTime
+      : (Number.isFinite(stats.avgHr) ? stats.avgHr : null);
     const rawCadence = Number.isFinite(stats.avgCadence)
       ? stats.avgCadence
       : (cadenceTime > 0 ? cadenceSum / cadenceTime : null);
@@ -255,6 +286,15 @@ export function buildRunCompareHtml(activities, {
       hr,
       cadence: displayCadence(rawCadence, 'running'),
       stride: strideDistance > 0 ? strideSum / strideDistance : null,
+      vo2max: effectiveVo2max({
+        distanceMeters: distance,
+        durationSeconds: timer,
+        avgHr: hr,
+        maxHr: run.maxHr,
+        ascentM: ascent,
+        descentM: descent,
+        ...(vo2maxSettings || {}),
+      }),
     };
   };
   const summaryCellsForRun = (run, runIndex) => {
@@ -262,6 +302,8 @@ export function buildRunCompareHtml(activities, {
     return `<td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
       <td data-col="time" data-sum-run="${runIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
       <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceOrSpeed(summary.pace, 'running'))}</td>
+      <td data-col="vo2max" data-sum-run="${runIndex}" data-sum-metric="vo2max">${Number.isFinite(summary.vo2max)
+        ? summary.vo2max.toFixed(1) : '—'}</td>
       <td data-col="hr" data-sum-run="${runIndex}" data-sum-metric="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
       <td data-col="cadence" data-sum-run="${runIndex}" data-sum-metric="cadence">${Number.isFinite(summary.cadence) && summary.cadence > 0
         ? Math.round(summary.cadence) : '—'}</td>
@@ -275,11 +317,13 @@ export function buildRunCompareHtml(activities, {
   const summaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
     + '<th data-col="dist">Distance</th>'
     + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
+    + '<th data-col="vo2max">VO2max</th>'
     + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
     + (hasStride ? '<th data-col="stride">Stride</th>' : '');
   const lapHeaders = '<th data-col="cum">Cum. dist</th>'
     + '<th data-col="type">Type</th><th data-col="dist">Length</th>'
     + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
+    + '<th data-col="vo2max">VO2max</th>'
     + '<th data-col="hr">HR</th>'
     + '<th data-col="cadence" title="steps per minute">Cadence</th>'
     + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '');
@@ -516,6 +560,7 @@ export function buildRunCompareHtml(activities, {
     series: runs.map((run) => ({
       name: run.activity.name,
       date: fmtDate(run.activity.date),
+      maxHr: run.maxHr,
       color: run.color,
       dash: run.dash,
       samples: run.activity.samples || [],
@@ -525,6 +570,7 @@ export function buildRunCompareHtml(activities, {
     typeColors: RUN_TYPE_COLORS,
     colors,
     sport: 'run',
+    vo2max: vo2maxSettings,
   });
   return `<!doctype html>
 <html lang="en">
@@ -745,6 +791,28 @@ ${mapScript}
     return minutes + ':' + pad2(secs) + ' /km';
   };
   const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
+  const vo2maxSettings = ${JSON.stringify(vo2maxSettings || {})};
+  const summaryVo2max = (distance, timer, hr, maxHr, ascent, descent) => {
+    if (!(distance > 0) || !(timer > 0) || !(hr > 0) || !(maxHr > 0)) return null;
+    const useElevation = vo2maxSettings.useElevationCorrection !== false;
+    const positive = Number.isFinite(vo2maxSettings.positiveCorrection)
+      ? vo2maxSettings.positiveCorrection : 2;
+    const negative = Number.isFinite(vo2maxSettings.negativeCorrection)
+      ? vo2maxSettings.negativeCorrection : -1;
+    const factor = Number.isFinite(vo2maxSettings.correctionFactor)
+      ? vo2maxSettings.correctionFactor : 1;
+    const corrected = distance + (useElevation
+      ? positive * (Number.isFinite(ascent) ? ascent : 0)
+        + negative * (Number.isFinite(descent) ? descent : 0)
+      : 0);
+    if (!(corrected > 0)) return null;
+    const speed = 60 * corrected / timer;
+    const expected = Math.exp(((hr / maxHr) - 1.00466) / 0.68725);
+    if (!(expected > 0)) return null;
+    const speedAt100 = speed / expected;
+    const value = -4.6 + 0.182253 * speedAt100 + 0.000104 * speedAt100 ** 2;
+    return Number.isFinite(value) ? Math.max(0, value) * factor : null;
+  };
   const setSummary = (run, metric, text) => {
     const cell = document.querySelector(
       '.summary-row [data-sum-run="' + run + '"][data-sum-metric="' + metric + '"]',
@@ -765,6 +833,9 @@ ${mapScript}
       let cadenceWeight = 0;
       let strideSum = 0;
       let strideDistance = 0;
+      let ascent = 0;
+      let descent = 0;
+      let maxHr = null;
       let visible = 0;
       for (const cell of document.querySelectorAll(
         '.lap-table tbody tr:not(.summary-row) [data-col="type"][data-run="' + run + '"]',
@@ -775,6 +846,14 @@ ${mapScript}
         const lapTimer = num(cell.dataset.timer);
         if (Number.isFinite(lapDistance)) distance += lapDistance;
         if (Number.isFinite(lapTimer)) timer += lapTimer;
+        const lapAscent = num(cell.dataset.ascent);
+        const lapDescent = num(cell.dataset.descent);
+        if (Number.isFinite(lapAscent)) ascent += lapAscent;
+        if (Number.isFinite(lapDescent)) descent += lapDescent;
+        if (maxHr === null) {
+          const value = num(cell.dataset.maxHr);
+          if (Number.isFinite(value)) maxHr = value;
+        }
         const hr = num(cell.dataset.hr);
         if (Number.isFinite(hr) && Number.isFinite(lapTimer) && lapTimer > 0) {
           hrSum += hr * lapTimer;
@@ -792,15 +871,18 @@ ${mapScript}
         }
       }
       if (!visible) {
-        for (const metric of ['dist', 'time', 'pace', 'hr', 'cadence', 'stride']) {
+        for (const metric of ['dist', 'time', 'pace', 'vo2max', 'hr', 'cadence', 'stride']) {
           setSummary(run, metric, '—');
         }
         continue;
       }
+      const hrValue = hrWeight > 0 ? hrSum / hrWeight : null;
+      const vo2max = summaryVo2max(distance, timer, hrValue, maxHr, ascent, descent);
       setSummary(run, 'dist', fmtDistance(distance));
       setSummary(run, 'time', fmtDuration(timer));
       setSummary(run, 'pace', fmtPace(distance > 0 && timer > 0 ? (timer / distance) * 1000 : null));
-      setSummary(run, 'hr', hrWeight > 0 ? String(Math.round(hrSum / hrWeight)) : '—');
+      setSummary(run, 'vo2max', Number.isFinite(vo2max) ? vo2max.toFixed(1) : '—');
+      setSummary(run, 'hr', Number.isFinite(hrValue) ? String(Math.round(hrValue)) : '—');
       setSummary(run, 'cadence', cadenceWeight > 0
         ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
       setSummary(run, 'stride', strideDistance > 0

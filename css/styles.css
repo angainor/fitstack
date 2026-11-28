@@ -1898,6 +1898,41 @@ body.is-workouts-open {
   overflow: hidden;
 }
 
+.settings-modal-panel {
+  width: min(680px, 100%);
+}
+
+.settings-section {
+  margin-top: 16px;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.settings-check input {
+  accent-color: var(--accent);
+}
+
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.settings-fields .field {
+  margin: 0;
+}
+
+body.is-settings-open {
+  overflow: hidden;
+}
+
 @media (max-width: 760px) {
   .modal {
     padding: 0;

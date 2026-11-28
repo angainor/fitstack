@@ -3,6 +3,7 @@
 
 import { RUN_INTERVAL_LABELS } from './run.js';
 import { SWIM_INTERVAL_LABELS } from './swim.js';
+import { elevationGainLoss } from './stats.js';
 
 const RUN_TYPE_MAP = {
   warmup: 'warmup',
@@ -157,6 +158,10 @@ export function buildRunWorkoutLaps(activity, template) {
     const totalCycles = avgCadence > 0 && timer > 0 ? (avgCadence * timer) / 60 : null;
     const strideLength = distance > 0 && totalCycles > 0
       ? distance / (totalCycles * 2) : null;
+    const segmentSamples = samples.filter(
+      (sample) => sample.elapsed >= segment.start && sample.elapsed <= segment.end,
+    );
+    const elevation = elevationGainLoss(segmentSamples);
     return {
       index: index + 1,
       type,
@@ -168,7 +173,8 @@ export function buildRunWorkoutLaps(activity, template) {
       avgCadence,
       totalCycles,
       strideLength,
-      ascent: null,
+      ascent: elevation.gain,
+      descent: elevation.loss,
     };
   });
   return { source: 'workout', template: template?.slug || '', laps };

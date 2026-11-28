@@ -1,5 +1,7 @@
 // Run comparison helpers: recorded laps, 1 km split fallback, and route points.
 
+import { elevationGainLoss } from './stats.js';
+
 export const RUN_INTERVAL_LABELS = {
   warmup: 'Warmup',
   run: 'Run',
@@ -90,6 +92,10 @@ function deriveSplits(activity, splitMeters) {
     if (distance > 0 && timer > 0) {
       const avgCadence = meanCadence(samples, startDistance, endDistance);
       const totalCycles = avgCadence > 0 ? (avgCadence * timer) / 60 : null;
+      const segment = samples.filter(
+        (sample) => sample.dist >= startDistance && sample.dist <= endDistance,
+      );
+      const elevation = segment.length >= 2 ? elevationGainLoss(segment) : null;
       laps.push({
         index,
         type: 'run',
@@ -101,7 +107,8 @@ function deriveSplits(activity, splitMeters) {
         avgCadence,
         totalCycles,
         strideLength: totalCycles > 0 ? distance / (totalCycles * 2) : null,
-        ascent: null,
+        ascent: elevation ? elevation.gain : null,
+        descent: elevation ? elevation.loss : null,
       });
       index += 1;
     }
@@ -151,6 +158,7 @@ export function buildRunLaps(activity, splitMeters = 1000) {
         totalCycles,
         strideLength,
         ascent: Number.isFinite(lap.ascent) ? lap.ascent : null,
+        descent: Number.isFinite(lap.descent) ? lap.descent : null,
       };
     });
 

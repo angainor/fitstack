@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { effectiveVo2max, activityVo2max } from '../js/vo2max.js';
+import { maxHrAt } from '../js/athlete-profile.js';
+
+test('effective VO2max: Daniels-Gilbert pace/HR model', () => {
+  const value = effectiveVo2max({
+    distanceMeters: 10000,
+    durationSeconds: 3600,
+    avgHr: 150,
+    maxHr: 190,
+  });
+  assert.ok(Number.isFinite(value));
+  assert.ok(Math.abs(value - 42.347575) < 1e-6);
+});
+
+test('effective VO2max: default ascent correction increases the estimate', () => {
+  const flat = effectiveVo2max({
+    distanceMeters: 10000,
+    durationSeconds: 3600,
+    avgHr: 150,
+    maxHr: 190,
+  });
+  const uphill = effectiveVo2max({
+    distanceMeters: 10000,
+    durationSeconds: 3600,
+    avgHr: 150,
+    maxHr: 190,
+    ascentM: 100,
+  });
+  assert.ok(uphill > flat);
+});
+
+test('effective VO2max: missing HR data returns no value', () => {
+  assert.equal(effectiveVo2max({
+    distanceMeters: 10000,
+    durationSeconds: 3600,
+    avgHr: null,
+    maxHr: 190,
+  }), null);
+});
+
+test('activity VO2max: only running activities are calculated', () => {
+  const stats = {
+    distance: 10000,
+    duration: 3600,
+    avgHr: 150,
+    elevationGain: 50,
+    elevationLoss: 20,
+  };
+  assert.ok(activityVo2max({ sport: 'running', stats }, 190) > 0);
+  assert.equal(activityVo2max({ sport: 'cycling', stats }, 190), null);
+});
+
+test('maxHrAt interpolates between dated entries and clamps at the ends', () => {
+  const profile = {
+    maxHrHistory: [
+      { date: '2026-01-01', maxHr: 180 },
+      { date: '2026-01-03', maxHr: 190 },
+    ],
+  };
+  assert.equal(maxHrAt(profile, '2025-12-31'), 180);
+  assert.equal(maxHrAt(profile, '2026-01-02'), 185);
+  assert.equal(maxHrAt(profile, '2026-01-04'), 190);
+});

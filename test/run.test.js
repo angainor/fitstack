@@ -106,7 +106,7 @@ test('run: route points are downsampled with the last point preserved', () => {
   }));
   const route = buildRunRoute({ samples }, 3);
   assert.equal(route.length, 3);
-  assert.deepEqual(route[0], { lat: 60, lon: 10, t: 0 });
-  assert.deepEqual(route[2], { lat: 60.009, lon: 10.009, t: 540 });
+  assert.deepEqual(route[0], { lat: 60, lon: 10, t: 0, d: null });
+  assert.deepEqual(route[2], { lat: 60.009, lon: 10.009, t: 540, d: null });
   assert.equal(activityDuration({ samples }), 540);
 });

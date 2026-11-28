@@ -4,6 +4,9 @@ import { parseFileBuffer } from './parse.js';
 import { normalizeActivity, isRunLike } from './model.js';
 import { activityMetadataFromIndex } from './metadata.js';
 import { makeDemoActivities } from './demo.js';
+import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
+import { activityVo2max } from './vo2max.js';
+import { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } from './settings.js';
 import { OverlayChart, METRICS } from './chart.js';
 import { buildSwimGroups, buildSwimIntervals, buildSwimSummary, isSwimActivity, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } from './swim.js';
 import { buildRunCompareHtml } from './runcompare.js';
@@ -451,6 +454,7 @@ const STAT_LABELS = {
   power: ['Power', 'avg / NP / max · W'],
   speed: ['Speed', 'average'],
   pace: ['Pace', 'average'],
+  vo2max: ['VO2max', 'mL/kg/min'],
   paceSpeed: ['Speed / pace', 'average'],
   elevation: ['Elev. gain', 'meters'],
   cadence: ['Cadence', 'rpm'],
@@ -478,6 +482,7 @@ function statsColumns(schema, activities) {
     || Number.isFinite(activity.stats?.normalizedPower)
     || Number.isFinite(activity.stats?.maxPower)
   ));
+  const hasRunning = activities.some((activity) => activity.sport === 'running');
   const columns = ['activity', 'date', 'time', 'distance'];
 
   if (schema === 'swim') {
@@ -485,7 +490,9 @@ function statsColumns(schema, activities) {
   } else if (schema === 'run') {
     columns.push('hr');
     if (hasPower) columns.push('power');
-    columns.push('pace', 'elevation', 'cadence');
+    columns.push('pace');
+    if (hasRunning) columns.push('vo2max');
+    columns.push('elevation', 'cadence');
   } else if (schema === 'bike') {
     columns.push('hr');
     if (hasPower) columns.push('power');
@@ -493,7 +500,9 @@ function statsColumns(schema, activities) {
   } else {
     columns.push('hr');
     if (hasPower) columns.push('power');
-    columns.push('paceSpeed', 'elevation', 'cadence');
+    columns.push('paceSpeed');
+    if (hasRunning) columns.push('vo2max');
+    columns.push('elevation', 'cadence');
   }
 
   columns.push('calories');
@@ -523,6 +532,8 @@ function sortValue(activity, key) {
       return stats.avgSpeed;
     case 'pace':
       return paceSortValue(stats.avgSpeed);
+    case 'vo2max':
+      return stats.vo2max;
     case 'paceSpeed':
       if (activity.sport === 'swimming') {
         return buildSwimSummary(activity).avgPace;
@@ -826,6 +837,8 @@ function updateStats() {
           }
           return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         }
+        case 'vo2max':
+          return `<td>${decimal(stats.vo2max)}</td>`;
         case 'elevation':
           return `<td>${escapeHtml(fmtElevation(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
         case 'cadence': {
@@ -1078,12 +1091,27 @@ async function renderRunCompareWindow() {
   } catch (error) {
     console.warn('Workout data unavailable:', error.message);
   }
+  let athleteProfile = null;
+  try {
+    athleteProfile = await loadAthleteProfile();
+  } catch (error) {
+    console.warn('Athlete profile unavailable:', error.message);
+  }
+  let vo2maxSettings = null;
+  try {
+    const { settings } = await loadSettings();
+    vo2maxSettings = vo2maxOptions(settings);
+  } catch (error) {
+    console.warn('VO2max settings unavailable:', error.message);
+  }
   context.win.document.open();
   context.win.document.write(buildRunCompareHtml(selected, {
     dark: currentTheme() === 'dark',
     palette: activeFocusPalette(),
     templates: workoutData.templates,
     attachments: workoutData.attachments,
+    athleteProfile,
+    vo2maxSettings,
   }));
   context.win.document.close();
 }
@@ -1250,6 +1278,119 @@ function closeWorkoutsEditor() {
   if (!modal) return;
   modal.hidden = true;
   document.body.classList.remove('is-workouts-open');
+}
+
+let settingsServer = false;
+
+function settingsFields() {
+  return {
+    modal: document.querySelector('#settings-modal'),
+    form: document.querySelector('#settings-form'),
+    useElevation: document.querySelector('#settings-use-elevation'),
+    positive: document.querySelector('#settings-positive'),
+    negative: document.querySelector('#settings-negative'),
+    factor: document.querySelector('#settings-factor'),
+    status: document.querySelector('#settings-status'),
+    note: document.querySelector('#settings-storage-note'),
+  };
+}
+
+function setSettingsStatus(message, isError = false) {
+  const { status } = settingsFields();
+  if (!status) return;
+  status.textContent = message || '';
+  status.classList.toggle('is-error', Boolean(isError));
+}
+
+function fillSettingsForm(settings) {
+  const fields = settingsFields();
+  if (!fields.useElevation) return;
+  fields.useElevation.checked = settings.vo2max.useElevationCorrection;
+  fields.positive.value = settings.vo2max.positiveElevation;
+  fields.negative.value = settings.vo2max.negativeElevation;
+  fields.factor.value = settings.vo2max.correctionFactor;
+}
+
+async function openSettings() {
+  const { modal, note } = settingsFields();
+  if (!modal) return;
+  const { settings, server } = await loadSettings();
+  settingsServer = server;
+  fillSettingsForm(settings);
+  if (note) {
+    note.textContent = server
+      ? 'Saved in profile/settings.json on the local server.'
+      : 'Saved in this browser.';
+  }
+  setSettingsStatus('');
+  modal.hidden = false;
+  document.body.classList.add('is-settings-open');
+  document.querySelector('#settings-positive')?.focus();
+}
+
+function closeSettings() {
+  const { modal } = settingsFields();
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.classList.remove('is-settings-open');
+}
+
+async function recalculateVo2max(settings) {
+  const athleteProfile = await loadAthleteProfile().catch(() => null);
+  const options = vo2maxOptions(settings);
+  for (const activity of state.activities) {
+    if (activity.sport !== 'running') continue;
+    activity.stats = activity.stats || {};
+    activity.stats.vo2max = activityVo2max(
+      activity,
+      maxHrAt(athleteProfile, activity.date),
+      options,
+    );
+    if (activity.summary) activity.summary = buildActivitySummary(activity);
+  }
+  updateStats();
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const fields = settingsFields();
+  if (!fields.form) return;
+  const positive = Number(fields.positive.value);
+  const negative = Number(fields.negative.value);
+  const factor = Number(fields.factor.value);
+  if (!Number.isFinite(positive) || positive < -20 || positive > 20) {
+    setSettingsStatus('Ascent correction must be between -20 and 20 m/m', true);
+    return;
+  }
+  if (!Number.isFinite(negative) || negative < -20 || negative > 20) {
+    setSettingsStatus('Descent correction must be between -20 and 20 m/m', true);
+    return;
+  }
+  if (!Number.isFinite(factor) || factor < 0.5 || factor > 2) {
+    setSettingsStatus('Display factor must be between 0.5 and 2', true);
+    return;
+  }
+  const settings = normalizeSettings({
+    vo2max: {
+      useElevationCorrection: fields.useElevation.checked,
+      positiveElevation: positive,
+      negativeElevation: negative,
+      correctionFactor: factor,
+    },
+  });
+  try {
+    const result = await persistSettings(settings, { server: settingsServer });
+    settingsServer = result.server;
+    if (fields.note) {
+      fields.note.textContent = result.server
+        ? 'Saved in profile/settings.json on the local server.'
+        : 'Saved in this browser.';
+    }
+    await recalculateVo2max(result.settings);
+    setSettingsStatus('Settings saved. Loaded runs recalculated; reopen focus windows to apply.');
+  } catch (error) {
+    setSettingsStatus(`Could not save settings: ${error.message}`, true);
+  }
 }
 
 let swimCompareState = null;
@@ -2478,6 +2619,8 @@ async function handleFiles(fileList) {
     // Let the browser paint the busy state before the first parse.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const metadata = await readIndexMetadata(allFiles);
+    const athleteProfile = await loadAthleteProfile();
+    const { settings } = await loadSettings();
 
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
@@ -2504,6 +2647,13 @@ async function handleFiles(fileList) {
             name: meta?.name || undefined,
             sport: meta?.sport || undefined,
           });
+          if (activity.sport === 'running') {
+            activity.stats.vo2max = activityVo2max(
+              activity,
+              maxHrAt(athleteProfile, activity.date),
+              vo2maxOptions(settings),
+            );
+          }
           activity.summary = buildActivitySummary(activity);
           activity.detailLoaded = true;
           rawActivityFiles.set(activity.id, raw);
@@ -3063,6 +3213,21 @@ function bindEvents() {
       }
     });
   }
+
+  const settingsModal = document.querySelector('#settings-modal');
+  document.querySelector('#settings-toggle')?.addEventListener('click', openSettings);
+  if (settingsModal) {
+    for (const button of settingsModal.querySelectorAll('[data-close-settings]')) {
+      button.addEventListener('click', closeSettings);
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !settingsModal.hidden) {
+        event.preventDefault();
+        closeSettings();
+      }
+    });
+  }
+  document.querySelector('#settings-form')?.addEventListener('submit', saveSettings);
   els.hideAll.addEventListener('click', () => {
     if (!state.activities.length) return;
     const allHidden = state.activities.every(

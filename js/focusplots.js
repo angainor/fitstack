@@ -100,6 +100,7 @@ export function buildFocusPlots({
   colors,
   title = 'Plots',
   sport = 'generic',
+  vo2max = null,
 } = {}) {
   const validSeries = (Array.isArray(series) ? series : [])
     .map((item) => {
@@ -126,6 +127,7 @@ export function buildFocusPlots({
       return {
         name: String(item?.name || ''),
         date: String(item?.date || ''),
+        maxHr: Number.isFinite(item?.maxHr) ? item.maxHr : null,
         color: item?.color || '#4DABF7',
         dash: Array.isArray(item?.dash) ? item.dash : [],
         samples,
@@ -314,6 +316,7 @@ export function buildFocusPlots({
       unit: metric.unit || '',
       defaultMin: min,
       defaultMax: max,
+      vo2max,
       plot: {
         width: WIDTH,
         left: PAD.left,
@@ -324,6 +327,7 @@ export function buildFocusPlots({
       series: pointsBySeries.map((entry) => ({
         name: entry.item.name,
         date: entry.item.date,
+        maxHr: entry.item.maxHr,
         color: entry.item.color,
         dash: entry.item.dash,
         intervals: entry.item.intervals.map((interval) => ({
@@ -970,8 +974,8 @@ export function focusPlotScript() {
 
   const statsColumns = sport === 'run' ? [
     ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['hr', 'Avg HR'], ['elev', 'Elev. gain'], ['cadence', 'Cadence'],
-    ['stride', 'Stride'],
+    ['vo2max', 'VO2max'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
+    ['cadence', 'Cadence'], ['stride', 'Stride'],
   ] : sport === 'bike' ? [
     ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
     ['power', 'Avg power'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
@@ -997,6 +1001,28 @@ export function focusPlotScript() {
     if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
     const total = Math.round(secondsPerUnit);
     return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  };
+  const selectionVo2max = (distance, time, hr, maxHr, ascent, descent) => {
+    if (!(distance > 0) || !(time > 0) || !(hr > 0) || !(maxHr > 0)) return null;
+    const settings = (plotStates[0]?.data?.vo2max) || {};
+    const useElevation = settings.useElevationCorrection !== false;
+    const positive = Number.isFinite(settings.positiveCorrection)
+      ? settings.positiveCorrection : 2;
+    const negative = Number.isFinite(settings.negativeCorrection)
+      ? settings.negativeCorrection : -1;
+    const factor = Number.isFinite(settings.correctionFactor)
+      ? settings.correctionFactor : 1;
+    const corrected = distance + (useElevation
+      ? positive * (Number.isFinite(ascent) ? ascent : 0)
+        + negative * (Number.isFinite(descent) ? descent : 0)
+      : 0);
+    if (!(corrected > 0)) return null;
+    const speed = 60 * corrected / time;
+    const expected = Math.exp(((hr / maxHr) - 1.00466) / 0.68725);
+    if (!(expected > 0)) return null;
+    const speedAt100 = speed / expected;
+    const value = -4.6 + 0.182253 * speedAt100 + 0.000104 * speedAt100 ** 2;
+    return Number.isFinite(value) ? Math.max(0, value) * factor : null;
   };
   const computeSelectionStats = (series, start, end) => {
     const index = axisMode === 'distance' ? 1 : 0;
@@ -1032,10 +1058,13 @@ export function focusPlotScript() {
       if (Number.isFinite(rows[i][5])) { cadenceSum += rows[i][5] * dt; cadenceWeight += dt; }
     }
     let elevation = 0;
+    let elevationLoss = 0;
     let elevationSeen = false;
     for (let i = 1; i < rows.length; i += 1) {
       if (Number.isFinite(rows[i][6]) && Number.isFinite(rows[i - 1][6])) {
-        elevation += Math.max(0, rows[i][6] - rows[i - 1][6]);
+        const delta = rows[i][6] - rows[i - 1][6];
+        if (delta > 0) elevation += delta;
+        else if (delta < 0) elevationLoss -= delta;
         elevationSeen = true;
       }
     }
@@ -1045,16 +1074,27 @@ export function focusPlotScript() {
       : (sport === 'run' ? cadence * 2 : cadence);
     const stride = sport === 'run' && runCadence > 0 && time > 0
       ? distance / (runCadence * (time / 60)) : null;
+    const hr = hrWeight > 0 ? hrSum / hrWeight : null;
     return {
       distance,
       time,
       speed,
       pace: speed > 0 ? (sport === 'swim' ? 100 / speed : 1000 / speed) : null,
-      hr: hrWeight > 0 ? hrSum / hrWeight : null,
+      hr,
       power: powerWeight > 0 ? powerSum / powerWeight : null,
       cadence: runCadence,
       elev: elevationSeen ? elevation : null,
       stride,
+      vo2max: sport === 'run'
+        ? selectionVo2max(
+          distance,
+          time,
+          hr,
+          series.maxHr,
+          elevationSeen ? elevation : 0,
+          elevationSeen ? elevationLoss : 0,
+        )
+        : null,
     };
   };
   const statText = (key, stats) => {
@@ -1065,6 +1105,7 @@ export function focusPlotScript() {
     if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) + ' km/h' : '—';
     if (key === 'power') return Number.isFinite(stats.power) ? Math.round(stats.power) + ' W' : '—';
     if (key === 'hr') return Number.isFinite(stats.hr) ? Math.round(stats.hr) + ' bpm' : '—';
+    if (key === 'vo2max') return Number.isFinite(stats.vo2max) ? stats.vo2max.toFixed(1) : '—';
     if (key === 'elev') return Number.isFinite(stats.elev) ? Math.round(stats.elev) + ' m' : '—';
     if (key === 'cadence') {
       if (!Number.isFinite(stats.cadence)) return '—';

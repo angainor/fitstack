@@ -48,6 +48,7 @@
           data-athlete-link>Athlete</a>
         <a class="btn btn-ghost" href="workouts.html" target="_blank" rel="opener"
           data-templates-link>Workouts</a>
+        <button id="settings-toggle" class="btn btn-ghost" type="button">Settings</button>
         <button class="btn btn-ghost" type="button" data-action="demo">Demo</button>
         <button id="theme-toggle" class="btn btn-ghost theme-toggle" type="button"
           aria-label="Switch to light mode" title="Switch to light mode">
@@ -277,6 +278,53 @@
           </form>
         </section>
       </div>
+    </section>
+  </div>
+
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-settings></div>
+    <section class="modal-panel settings-modal-panel" role="dialog" aria-modal="true"
+      aria-labelledby="settings-title">
+      <header class="workouts-modal-head">
+        <div>
+          <p class="eyebrow">FitStack · Settings</p>
+          <h2 id="settings-title">Settings</h2>
+        </div>
+        <button class="btn" type="button" data-close-settings>Close</button>
+      </header>
+      <form id="settings-form">
+        <section class="settings-section">
+          <div class="list-head">
+            <h2>VO2max correction</h2>
+          </div>
+          <p class="muted small">Applies to running activities. The elevation
+            corrections are metres added per metre of ascent/descent; the
+            factor scales the displayed effective VO2max.</p>
+          <label class="settings-check">
+            <input id="settings-use-elevation" type="checkbox">
+            <span>Use elevation correction</span>
+          </label>
+          <div class="settings-fields">
+            <label class="field">
+              <span>Ascent correction (m/m)</span>
+              <input id="settings-positive" type="number" min="-20" max="20" step="0.1">
+            </label>
+            <label class="field">
+              <span>Descent correction (m/m)</span>
+              <input id="settings-negative" type="number" min="-20" max="20" step="0.1">
+            </label>
+            <label class="field">
+              <span>Display factor</span>
+              <input id="settings-factor" type="number" min="0.5" max="2" step="0.01">
+            </label>
+          </div>
+        </section>
+        <div class="editor-actions">
+          <button class="btn btn-primary" type="submit">Save settings</button>
+        </div>
+        <p id="settings-status" class="editor-status" role="status"></p>
+        <p id="settings-storage-note" class="muted small"></p>
+      </form>
     </section>
   </div>
 
