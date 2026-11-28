@@ -732,6 +732,92 @@ button {
   overflow: hidden;
 }
 
+.totals-card {
+  padding: 14px 18px 15px;
+}
+
+.totals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.totals-head h2 {
+  margin: 0;
+  color: #aab4c0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.totals-count {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.totals-table-wrap {
+  max-height: 32vh;
+  overflow: auto;
+  margin: 0 -6px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.stats-table.totals-table {
+  min-width: 720px;
+  font-size: 11px;
+}
+
+.stats-table.totals-table thead th {
+  padding: 7px 10px 8px;
+}
+
+.stats-table.totals-table tbody td {
+  padding: 7px 10px;
+}
+
+.totals-table .totals-type {
+  min-width: 180px;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.totals-table tfoot th,
+.totals-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: #17202b;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.totals-table tfoot th {
+  text-align: left;
+}
+
+.totals-note {
+  margin: 8px 0 0;
+  color: var(--muted-2);
+  font-size: 9px;
+}
+
+[data-theme="light"] .totals-table tfoot th,
+[data-theme="light"] .totals-table tfoot td {
+  background: #f1f5f9;
+}
+
+@media (max-width: 720px) {
+  .totals-table-wrap { max-height: 40vh; }
+}
+
 .stats-head {
   align-items: flex-end;
   flex-wrap: wrap;
@@ -1944,6 +2030,10 @@ button {
   color: #475569;
 }
 
+[data-theme="light"] .totals-head h2 {
+  color: #475569;
+}
+
 [data-theme="light"] .count {
   background: #f1f5f9;
   border-color: #e2e8f0;
@@ -2575,6 +2665,75 @@ body.is-settings-open {
             <button id="comparison-delete" class="btn btn-sm btn-ghost btn-danger"
               type="button" disabled>Delete</button>
           </div>
+        </section>
+
+        <section id="totals-section" class="totals-card card" hidden>
+          <div class="totals-head">
+            <h2 id="totals-title">Totals</h2>
+            <span id="totals-count" class="totals-count"></span>
+          </div>
+          <div class="totals-table-wrap">
+            <table class="stats-table totals-table" aria-labelledby="totals-title">
+              <thead id="totals-columns">
+                <tr>
+                  <th aria-sort="ascending" data-totals-column="type">
+                    <button type="button" class="sort-btn is-sorted" data-totals-sort="type"
+                      title="Sort by Type">
+                      <span class="sort-label">Type<span class="sort-indicator"
+                        aria-hidden="true">↑</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="count">
+                    <button type="button" class="sort-btn" data-totals-sort="count"
+                      title="Sort by Activities">
+                      <span class="sort-label">Activities<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="duration">
+                    <button type="button" class="sort-btn" data-totals-sort="duration"
+                      title="Sort by Time">
+                      <span class="sort-label">Time<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="distance">
+                    <button type="button" class="sort-btn" data-totals-sort="distance"
+                      title="Sort by Distance">
+                      <span class="sort-label">Distance<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[km]</span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="calories">
+                    <button type="button" class="sort-btn" data-totals-sort="calories"
+                      title="Sort by Calories">
+                      <span class="sort-label">Calories<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[kcal]</span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="elevation">
+                    <button type="button" class="sort-btn" data-totals-sort="elevation"
+                      title="Sort by Elev. gain">
+                      <span class="sort-label">Elev. gain<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[m]</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="totals-body"></tbody>
+              <tfoot>
+                <tr class="totals-grand">
+                  <th scope="row">Total</th>
+                  <td id="total-activities">—</td>
+                  <td id="total-time">—</td>
+                  <td id="total-distance">—</td>
+                  <td id="total-calories">—</td>
+                  <td id="total-elevation">—</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p class="totals-note">Grouped by Type; generic Sport N types are omitted. Table filters and hidden rows do not change the totals.</p>
         </section>
 
         <section id="empty-state" class="empty-state card">
@@ -14677,7 +14836,14 @@ function activityTypeLabel(activity) {
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }
 
-return { isMultisportActivity, isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel };
+const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;
+
+function isGenericActivityType(activity) {
+  return GENERIC_SPORT_TYPE.test(activityTypeKey(activity))
+    || GENERIC_SPORT_TYPE.test(activityTypeLabel(activity));
+}
+
+return { isMultisportActivity, isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel, isGenericActivityType };
 })();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
@@ -14703,7 +14869,7 @@ const { initWorkoutEditor } = __mod_js_workout_editor_js;
 const { cacheActivityFile, deleteComparison, fetchActivityFile, fetchComparison, fetchComparisons, lookupActivityFiles, saveComparison } = __mod_js_comparison_api_js;
 const { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot } = __mod_js_comparison_state_js;
 const { activityFromSummary, buildActivitySummary } = __mod_js_activity_summary_js;
-const { activityTypeKey, activityTypeLabel, isMultisportActivity, isOpenWaterActivity } = __mod_js_activity_type_js;
+const { activityTypeKey, activityTypeLabel, isGenericActivityType, isMultisportActivity, isOpenWaterActivity } = __mod_js_activity_type_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtDistanceValue, fmtPaceValue, fmtSpeedValue, fmtElevationValue, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
@@ -14830,6 +14996,15 @@ const els = {
   comparisonSave: document.querySelector('#comparison-save'),
   comparisonLoad: document.querySelector('#comparison-load'),
   comparisonDelete: document.querySelector('#comparison-delete'),
+  totalsSection: document.querySelector('#totals-section'),
+  totalsCount: document.querySelector('#totals-count'),
+  totalTime: document.querySelector('#total-time'),
+  totalDistance: document.querySelector('#total-distance'),
+  totalCalories: document.querySelector('#total-calories'),
+  totalElevation: document.querySelector('#total-elevation'),
+  totalActivities: document.querySelector('#total-activities'),
+  totalsBody: document.querySelector('#totals-body'),
+  totalsColumns: document.querySelector('#totals-columns'),
   activityFilter: document.querySelector('#activity-filter'),
   sportFilter: document.querySelector('#filter-sport'),
   distanceMin: document.querySelector('#distance-min'),
@@ -15057,6 +15232,7 @@ function updateSportFilterOptions() {
   if (!els.sportFilter) return;
   const sports = new Map();
   for (const activity of state.activities) {
+    if (isGenericActivityType(activity)) continue;
     const type = activityTypeKey(activity);
     if (!sports.has(type)) {
       sports.set(type, activityTypeLabel(activity));
@@ -16888,10 +17064,144 @@ function updateEmptyState() {
   }
 }
 
+function activityTotals(activity) {
+  const stats = activity.stats ?? {};
+  let distance = stats.distance;
+  if (activity.sport === 'swimming') {
+    const swim = buildSwimSummary(activity);
+    distance = swim?.distance ?? activity.summary?.swimSummary?.distance ?? distance;
+  }
+  return {
+    duration: Number.isFinite(stats.duration) ? stats.duration : null,
+    distance: Number.isFinite(distance) ? distance : null,
+    calories: Number.isFinite(stats.calories) ? stats.calories : null,
+    elevation: Number.isFinite(stats.elevationGain) ? stats.elevationGain : null,
+  };
+}
+
+const totalsSort = { key: 'type', dir: 'asc' };
+
+function totalsSortValue(group, key) {
+  if (key === 'type') return group.label;
+  if (key === 'count') return group.count;
+  return group.seen[key] ? group[key] : null;
+}
+
+function compareTotalsGroups(a, b) {
+  const aValue = totalsSortValue(a, totalsSort.key);
+  const bValue = totalsSortValue(b, totalsSort.key);
+  const aMissing = aValue === null || aValue === undefined;
+  const bMissing = bValue === null || bValue === undefined;
+  if (aMissing || bMissing) {
+    if (aMissing && bMissing) return a.label.localeCompare(b.label);
+    return aMissing ? 1 : -1;
+  }
+  const delta = typeof aValue === 'string'
+    ? aValue.localeCompare(String(bValue), undefined, { sensitivity: 'base' })
+    : aValue - bValue;
+  if (delta === 0) return a.label.localeCompare(b.label);
+  return delta * (totalsSort.dir === 'asc' ? 1 : -1);
+}
+
+function renderTotalsHead() {
+  if (!els.totalsColumns) return;
+  for (const th of els.totalsColumns.querySelectorAll('th[data-totals-column]')) {
+    const key = th.dataset.totalsColumn;
+    const active = totalsSort.key === key;
+    th.setAttribute('aria-sort', active
+      ? (totalsSort.dir === 'asc' ? 'ascending' : 'descending')
+      : 'none');
+    const button = th.querySelector('[data-totals-sort]');
+    if (!button) continue;
+    button.classList.toggle('is-sorted', active);
+    const indicator = button.querySelector('.sort-indicator');
+    if (indicator) {
+      indicator.textContent = active
+        ? (totalsSort.dir === 'asc' ? '↑' : '↓')
+        : '↕';
+    }
+  }
+}
+
+function renderTotals() {
+  renderTotalsHead();
+  const activities = state.activities;
+  els.totalsSection.hidden = activities.length === 0;
+  if (!activities.length) {
+    els.totalsBody.innerHTML = '';
+    els.totalsCount.textContent = '';
+    els.totalActivities.textContent = '—';
+    els.totalTime.textContent = '—';
+    els.totalDistance.textContent = '—';
+    els.totalCalories.textContent = '—';
+    els.totalElevation.textContent = '—';
+    return;
+  }
+
+  const groups = new Map();
+  const grand = { duration: 0, distance: 0, calories: 0, elevation: 0 };
+  const seen = { duration: false, distance: false, calories: false, elevation: false };
+  let activityCount = 0;
+
+  for (const activity of activities) {
+    if (isGenericActivityType(activity)) continue;
+    const type = activityTypeKey(activity);
+    let group = groups.get(type);
+    if (!group) {
+      group = {
+        label: activityTypeLabel(activity),
+        count: 0,
+        duration: 0,
+        distance: 0,
+        calories: 0,
+        elevation: 0,
+        seen: { duration: false, distance: false, calories: false, elevation: false },
+      };
+      groups.set(type, group);
+    }
+    group.count += 1;
+    activityCount += 1;
+
+    const row = activityTotals(activity);
+    for (const key of ['duration', 'distance', 'calories', 'elevation']) {
+      if (!Number.isFinite(row[key])) continue;
+      group[key] += row[key];
+      group.seen[key] = true;
+      grand[key] += row[key];
+      seen[key] = true;
+    }
+  }
+
+  const rows = [...groups.values()].sort(compareTotalsGroups);
+  els.totalsBody.innerHTML = rows.map((group) => `<tr>
+    <td class="totals-type" title="${escapeHtml(group.label)}">${escapeHtml(group.label)}</td>
+    <td>${group.count}</td>
+    <td>${group.seen.duration ? fmtDuration(group.duration) : '—'}</td>
+    <td>${group.seen.distance ? fmtDistanceValue(group.distance) : '—'}</td>
+    <td>${group.seen.calories ? Math.round(group.calories) : '—'}</td>
+    <td>${group.seen.elevation ? fmtElevationValue(group.elevation) : '—'}</td>
+  </tr>`).join('');
+
+  const typeLabel = rows.length === 1 ? 'type' : 'types';
+  const activityLabel = activityCount === 1 ? 'activity' : 'activities';
+  els.totalsCount.textContent = `${rows.length} ${typeLabel} · `
+    + `${activityCount} ${activityLabel}`;
+  els.totalActivities.textContent = activityCount;
+  els.totalTime.textContent = seen.duration ? fmtDuration(grand.duration) : '—';
+  els.totalDistance.textContent = seen.distance ? fmtDistanceValue(grand.distance) : '—';
+  els.totalCalories.textContent = seen.calories
+    ? Math.round(grand.calories)
+    : '—';
+  els.totalElevation.textContent = seen.elevation
+    ? fmtElevationValue(grand.elevation)
+    : '—';
+}
+
 function refresh({ resetChart = false } = {}) {
   updateSportFilterOptions();
   updateMetricAvailability();
   updateStats();
+  renderTotals();
   updateEmptyState();
 
   if (resetChart) {
@@ -17690,6 +18000,19 @@ function bindEvents() {
       state.sortDir = key === 'date' ? 'desc' : 'asc';
     }
     updateStats();
+  });
+
+  els.totalsColumns?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-totals-sort]');
+    if (!button) return;
+    const key = button.dataset.totalsSort;
+    if (totalsSort.key === key) {
+      totalsSort.dir = totalsSort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      totalsSort.key = key;
+      totalsSort.dir = 'asc';
+    }
+    renderTotals();
   });
 
   els.statsBody.addEventListener('click', (event) => {

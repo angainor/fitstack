@@ -707,6 +707,92 @@ button {
   overflow: hidden;
 }
 
+.totals-card {
+  padding: 14px 18px 15px;
+}
+
+.totals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.totals-head h2 {
+  margin: 0;
+  color: #aab4c0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.totals-count {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.totals-table-wrap {
+  max-height: 32vh;
+  overflow: auto;
+  margin: 0 -6px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.stats-table.totals-table {
+  min-width: 720px;
+  font-size: 11px;
+}
+
+.stats-table.totals-table thead th {
+  padding: 7px 10px 8px;
+}
+
+.stats-table.totals-table tbody td {
+  padding: 7px 10px;
+}
+
+.totals-table .totals-type {
+  min-width: 180px;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.totals-table tfoot th,
+.totals-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: #17202b;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.totals-table tfoot th {
+  text-align: left;
+}
+
+.totals-note {
+  margin: 8px 0 0;
+  color: var(--muted-2);
+  font-size: 9px;
+}
+
+[data-theme="light"] .totals-table tfoot th,
+[data-theme="light"] .totals-table tfoot td {
+  background: #f1f5f9;
+}
+
+@media (max-width: 720px) {
+  .totals-table-wrap { max-height: 40vh; }
+}
+
 .stats-head {
   align-items: flex-end;
   flex-wrap: wrap;
@@ -1916,6 +2002,10 @@ button {
 }
 
 [data-theme="light"] .card-head h2 {
+  color: #475569;
+}
+
+[data-theme="light"] .totals-head h2 {
   color: #475569;
 }
 

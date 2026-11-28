@@ -35,7 +35,7 @@ import {
   resolveComparisonSnapshot,
 } from './comparison-state.js';
 import { activityFromSummary, buildActivitySummary } from './activity-summary.js';
-import { activityTypeKey, activityTypeLabel, isMultisportActivity, isOpenWaterActivity } from './activity-type.js';
+import { activityTypeKey, activityTypeLabel, isGenericActivityType, isMultisportActivity, isOpenWaterActivity } from './activity-type.js';
 import { activityDuration, buildRunLaps, buildRunRoute } from './run.js';
 import {
   fmtDuration,
@@ -149,6 +149,15 @@ const els = {
   comparisonSave: document.querySelector('#comparison-save'),
   comparisonLoad: document.querySelector('#comparison-load'),
   comparisonDelete: document.querySelector('#comparison-delete'),
+  totalsSection: document.querySelector('#totals-section'),
+  totalsCount: document.querySelector('#totals-count'),
+  totalTime: document.querySelector('#total-time'),
+  totalDistance: document.querySelector('#total-distance'),
+  totalCalories: document.querySelector('#total-calories'),
+  totalElevation: document.querySelector('#total-elevation'),
+  totalActivities: document.querySelector('#total-activities'),
+  totalsBody: document.querySelector('#totals-body'),
+  totalsColumns: document.querySelector('#totals-columns'),
   activityFilter: document.querySelector('#activity-filter'),
   sportFilter: document.querySelector('#filter-sport'),
   distanceMin: document.querySelector('#distance-min'),
@@ -376,6 +385,7 @@ function updateSportFilterOptions() {
   if (!els.sportFilter) return;
   const sports = new Map();
   for (const activity of state.activities) {
+    if (isGenericActivityType(activity)) continue;
     const type = activityTypeKey(activity);
     if (!sports.has(type)) {
       sports.set(type, activityTypeLabel(activity));
@@ -2207,10 +2217,144 @@ function updateEmptyState() {
   }
 }
 
+function activityTotals(activity) {
+  const stats = activity.stats ?? {};
+  let distance = stats.distance;
+  if (activity.sport === 'swimming') {
+    const swim = buildSwimSummary(activity);
+    distance = swim?.distance ?? activity.summary?.swimSummary?.distance ?? distance;
+  }
+  return {
+    duration: Number.isFinite(stats.duration) ? stats.duration : null,
+    distance: Number.isFinite(distance) ? distance : null,
+    calories: Number.isFinite(stats.calories) ? stats.calories : null,
+    elevation: Number.isFinite(stats.elevationGain) ? stats.elevationGain : null,
+  };
+}
+
+const totalsSort = { key: 'type', dir: 'asc' };
+
+function totalsSortValue(group, key) {
+  if (key === 'type') return group.label;
+  if (key === 'count') return group.count;
+  return group.seen[key] ? group[key] : null;
+}
+
+function compareTotalsGroups(a, b) {
+  const aValue = totalsSortValue(a, totalsSort.key);
+  const bValue = totalsSortValue(b, totalsSort.key);
+  const aMissing = aValue === null || aValue === undefined;
+  const bMissing = bValue === null || bValue === undefined;
+  if (aMissing || bMissing) {
+    if (aMissing && bMissing) return a.label.localeCompare(b.label);
+    return aMissing ? 1 : -1;
+  }
+  const delta = typeof aValue === 'string'
+    ? aValue.localeCompare(String(bValue), undefined, { sensitivity: 'base' })
+    : aValue - bValue;
+  if (delta === 0) return a.label.localeCompare(b.label);
+  return delta * (totalsSort.dir === 'asc' ? 1 : -1);
+}
+
+function renderTotalsHead() {
+  if (!els.totalsColumns) return;
+  for (const th of els.totalsColumns.querySelectorAll('th[data-totals-column]')) {
+    const key = th.dataset.totalsColumn;
+    const active = totalsSort.key === key;
+    th.setAttribute('aria-sort', active
+      ? (totalsSort.dir === 'asc' ? 'ascending' : 'descending')
+      : 'none');
+    const button = th.querySelector('[data-totals-sort]');
+    if (!button) continue;
+    button.classList.toggle('is-sorted', active);
+    const indicator = button.querySelector('.sort-indicator');
+    if (indicator) {
+      indicator.textContent = active
+        ? (totalsSort.dir === 'asc' ? '↑' : '↓')
+        : '↕';
+    }
+  }
+}
+
+function renderTotals() {
+  renderTotalsHead();
+  const activities = state.activities;
+  els.totalsSection.hidden = activities.length === 0;
+  if (!activities.length) {
+    els.totalsBody.innerHTML = '';
+    els.totalsCount.textContent = '';
+    els.totalActivities.textContent = '—';
+    els.totalTime.textContent = '—';
+    els.totalDistance.textContent = '—';
+    els.totalCalories.textContent = '—';
+    els.totalElevation.textContent = '—';
+    return;
+  }
+
+  const groups = new Map();
+  const grand = { duration: 0, distance: 0, calories: 0, elevation: 0 };
+  const seen = { duration: false, distance: false, calories: false, elevation: false };
+  let activityCount = 0;
+
+  for (const activity of activities) {
+    if (isGenericActivityType(activity)) continue;
+    const type = activityTypeKey(activity);
+    let group = groups.get(type);
+    if (!group) {
+      group = {
+        label: activityTypeLabel(activity),
+        count: 0,
+        duration: 0,
+        distance: 0,
+        calories: 0,
+        elevation: 0,
+        seen: { duration: false, distance: false, calories: false, elevation: false },
+      };
+      groups.set(type, group);
+    }
+    group.count += 1;
+    activityCount += 1;
+
+    const row = activityTotals(activity);
+    for (const key of ['duration', 'distance', 'calories', 'elevation']) {
+      if (!Number.isFinite(row[key])) continue;
+      group[key] += row[key];
+      group.seen[key] = true;
+      grand[key] += row[key];
+      seen[key] = true;
+    }
+  }
+
+  const rows = [...groups.values()].sort(compareTotalsGroups);
+  els.totalsBody.innerHTML = rows.map((group) => `<tr>
+    <td class="totals-type" title="${escapeHtml(group.label)}">${escapeHtml(group.label)}</td>
+    <td>${group.count}</td>
+    <td>${group.seen.duration ? fmtDuration(group.duration) : '—'}</td>
+    <td>${group.seen.distance ? fmtDistanceValue(group.distance) : '—'}</td>
+    <td>${group.seen.calories ? Math.round(group.calories) : '—'}</td>
+    <td>${group.seen.elevation ? fmtElevationValue(group.elevation) : '—'}</td>
+  </tr>`).join('');
+
+  const typeLabel = rows.length === 1 ? 'type' : 'types';
+  const activityLabel = activityCount === 1 ? 'activity' : 'activities';
+  els.totalsCount.textContent = `${rows.length} ${typeLabel} · `
+    + `${activityCount} ${activityLabel}`;
+  els.totalActivities.textContent = activityCount;
+  els.totalTime.textContent = seen.duration ? fmtDuration(grand.duration) : '—';
+  els.totalDistance.textContent = seen.distance ? fmtDistanceValue(grand.distance) : '—';
+  els.totalCalories.textContent = seen.calories
+    ? Math.round(grand.calories)
+    : '—';
+  els.totalElevation.textContent = seen.elevation
+    ? fmtElevationValue(grand.elevation)
+    : '—';
+}
+
 function refresh({ resetChart = false } = {}) {
   updateSportFilterOptions();
   updateMetricAvailability();
   updateStats();
+  renderTotals();
   updateEmptyState();
 
   if (resetChart) {
@@ -3009,6 +3153,19 @@ function bindEvents() {
       state.sortDir = key === 'date' ? 'desc' : 'asc';
     }
     updateStats();
+  });
+
+  els.totalsColumns?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-totals-sort]');
+    if (!button) return;
+    const key = button.dataset.totalsSort;
+    if (totalsSort.key === key) {
+      totalsSort.dir = totalsSort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      totalsSort.key = key;
+      totalsSort.dir = 'asc';
+    }
+    renderTotals();
   });
 
   els.statsBody.addEventListener('click', (event) => {

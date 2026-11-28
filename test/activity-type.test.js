@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   activityTypeKey,
   activityTypeLabel,
+  isGenericActivityType,
   isIndoorCyclingActivity,
   isOpenWaterActivity,
   isTrailRunningActivity,
@@ -114,4 +115,32 @@ test('activity type: running and trail running are distinct filter types', () =>
   assert.equal(activityTypeLabel(summaryOnly), 'Trail running');
   assert.equal(activityTypeKey(metadataOnly), 'running:trail');
   assert.equal(activityTypeLabel(metadataOnly), 'Trail running');
+});
+
+test('activity type: generic Sport N buckets are excluded from grouped totals', () => {
+  const sport52 = {
+    sport: 'sport_52',
+    sportLabel: 'sport 52',
+    session: null,
+  };
+  const sport54 = {
+    sport: 'sport_54',
+    sportLabel: 'sport 54',
+    session: null,
+  };
+  const generic = {
+    sport: 'generic',
+    sportLabel: 'Activity',
+    session: null,
+  };
+  const hiking = {
+    sport: 'hiking',
+    sportLabel: 'Hiking',
+    session: null,
+  };
+
+  assert.equal(isGenericActivityType(sport52), true);
+  assert.equal(isGenericActivityType(sport54), true);
+  assert.equal(isGenericActivityType(generic), false);
+  assert.equal(isGenericActivityType(hiking), false);
 });

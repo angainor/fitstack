@@ -51,3 +51,10 @@ export function activityTypeLabel(activity) {
   if (isTrailRunningActivity(activity)) return 'Trail running';
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }
+
+const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;
+
+export function isGenericActivityType(activity) {
+  return GENERIC_SPORT_TYPE.test(activityTypeKey(activity))
+    || GENERIC_SPORT_TYPE.test(activityTypeLabel(activity));
+}

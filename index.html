@@ -78,6 +78,75 @@
           </div>
         </section>
 
+        <section id="totals-section" class="totals-card card" hidden>
+          <div class="totals-head">
+            <h2 id="totals-title">Totals</h2>
+            <span id="totals-count" class="totals-count"></span>
+          </div>
+          <div class="totals-table-wrap">
+            <table class="stats-table totals-table" aria-labelledby="totals-title">
+              <thead id="totals-columns">
+                <tr>
+                  <th aria-sort="ascending" data-totals-column="type">
+                    <button type="button" class="sort-btn is-sorted" data-totals-sort="type"
+                      title="Sort by Type">
+                      <span class="sort-label">Type<span class="sort-indicator"
+                        aria-hidden="true">↑</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="count">
+                    <button type="button" class="sort-btn" data-totals-sort="count"
+                      title="Sort by Activities">
+                      <span class="sort-label">Activities<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="duration">
+                    <button type="button" class="sort-btn" data-totals-sort="duration"
+                      title="Sort by Time">
+                      <span class="sort-label">Time<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="distance">
+                    <button type="button" class="sort-btn" data-totals-sort="distance"
+                      title="Sort by Distance">
+                      <span class="sort-label">Distance<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[km]</span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="calories">
+                    <button type="button" class="sort-btn" data-totals-sort="calories"
+                      title="Sort by Calories">
+                      <span class="sort-label">Calories<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[kcal]</span>
+                    </button>
+                  </th>
+                  <th aria-sort="none" data-totals-column="elevation">
+                    <button type="button" class="sort-btn" data-totals-sort="elevation"
+                      title="Sort by Elev. gain">
+                      <span class="sort-label">Elev. gain<span class="sort-indicator"
+                        aria-hidden="true">↕</span></span><span class="th-sub">[m]</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="totals-body"></tbody>
+              <tfoot>
+                <tr class="totals-grand">
+                  <th scope="row">Total</th>
+                  <td id="total-activities">—</td>
+                  <td id="total-time">—</td>
+                  <td id="total-distance">—</td>
+                  <td id="total-calories">—</td>
+                  <td id="total-elevation">—</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p class="totals-note">Grouped by Type; generic Sport N types are omitted. Table filters and hidden rows do not change the totals.</p>
+        </section>
+
         <section id="empty-state" class="empty-state card">
           <div class="empty-inner">
             <div class="empty-graphic" aria-hidden="true">
