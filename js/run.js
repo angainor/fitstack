@@ -166,7 +166,12 @@ export function buildRunRoute(activity, maxPoints = 700) {
       && Number.isFinite(sample.lon)
       && Number.isFinite(sample.elapsed)
     ))
-    .map((sample) => ({ lat: sample.lat, lon: sample.lon, t: sample.elapsed }));
+    .map((sample) => ({
+      lat: sample.lat,
+      lon: sample.lon,
+      t: sample.elapsed,
+      d: Number.isFinite(sample.dist) ? sample.dist : null,
+    }));
 
   if (points.length <= maxPoints || maxPoints < 2) return points;
 

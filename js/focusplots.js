@@ -1107,6 +1107,15 @@ export function focusPlotScript() {
     const x = (event.clientX - rect.left) / rect.width * data.plot.width;
     return Math.max(0, Math.min(xMax, (x - data.plot.left) / plotWidth * xMax));
   };
+  const emitSelection = () => {
+    let detail = null;
+    if (selection) {
+      const start = Math.min(selection.start, selection.end);
+      const end = Math.max(selection.start, selection.end);
+      if (end > start) detail = { mode: selection.mode, start, end };
+    }
+    document.dispatchEvent(new CustomEvent('focus-selection', { detail }));
+  };
   for (const state of plotStates) {
     state.hit.addEventListener('mousedown', (event) => {
       if (event.button !== 0) return;
@@ -1136,6 +1145,7 @@ export function focusPlotScript() {
     }
     drag = null;
     drawSelection();
+    emitSelection();
   });
 
   const playbackSlider = document.getElementById('time-slider');
@@ -1168,6 +1178,7 @@ export function focusPlotScript() {
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
     for (const state of plotStates) state.render();
+    emitSelection();
   };
   axisButtons.forEach((button) => {
     button.addEventListener('click', () => setAxis(button.dataset.plotAxis));

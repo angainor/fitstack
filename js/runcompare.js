@@ -382,7 +382,9 @@ export function buildRunCompareHtml(activities, {
     };
   };
 
+  const baseLines = [];
   let markers = null;
+  let selectionLayer = null;
   if (window.L) {
     const map = L.map('run-map', { scrollWheelZoom: true });
     L.tileLayer(${JSON.stringify(tileUrl)}, {
@@ -390,12 +392,13 @@ export function buildRunCompareHtml(activities, {
       attribution: ${JSON.stringify(tileAttribution)},
     }).addTo(map);
     for (const item of data) {
-      L.polyline(item.route.map((point) => [point.lat, point.lon]), {
+      baseLines.push(L.polyline(item.route.map((point) => [point.lat, point.lon]), {
         color: item.color,
         weight: 4,
         opacity: 0.9,
-      }).addTo(map);
+      }).addTo(map));
     }
+    selectionLayer = L.layerGroup().addTo(map);
     const allPoints = data.flatMap((item) => item.route)
       .map((point) => [point.lat, point.lon]);
     map.fitBounds(L.latLngBounds(allPoints), { padding: [24, 24] });
@@ -407,6 +410,69 @@ export function buildRunCompareHtml(activities, {
     document.getElementById('run-map').innerHTML =
       '<p class="map-error">Map unavailable: Leaflet/Esri basemap could not load (internet required).</p>';
   }
+
+  const routeSlice = (route, start, end, key) => {
+    const usable = route.filter((point) => Number.isFinite(point[key]));
+    if (usable.length < 2) return null;
+    const low = Math.max(start, usable[0][key]);
+    const high = Math.min(end, usable[usable.length - 1][key]);
+    if (!(high > low)) return null;
+    const at = (value) => {
+      if (value <= usable[0][key]) return usable[0];
+      if (value >= usable[usable.length - 1][key]) return usable[usable.length - 1];
+      let left = 0;
+      let right = usable.length - 1;
+      while (left < right) {
+        const middle = Math.floor((left + right) / 2);
+        if (usable[middle][key] < value) left = middle + 1;
+        else right = middle;
+      }
+      const after = usable[left];
+      const before = usable[left - 1];
+      const span = after[key] - before[key];
+      const fraction = span > 0 ? (value - before[key]) / span : 0;
+      return {
+        lat: before.lat + fraction * (after.lat - before.lat),
+        lon: before.lon + fraction * (after.lon - before.lon),
+      };
+    };
+    const points = [at(low)];
+    for (const point of usable) {
+      if (point[key] > low && point[key] < high) points.push(point);
+    }
+    points.push(at(high));
+    return points;
+  };
+
+  const applySelection = (detail) => {
+    if (!selectionLayer) return;
+    selectionLayer.clearLayers();
+    baseLines.forEach((line) => line.setStyle({ opacity: 0.9, weight: 4 }));
+    if (!detail || !(detail.end > detail.start)) return;
+    const key = detail.mode === 'distance' ? 'd' : 't';
+    data.forEach((item, index) => {
+      const points = routeSlice(item.route, detail.start, detail.end, key);
+      if (!points || points.length < 2) return;
+      const coords = points.map((point) => [point.lat, point.lon]);
+      L.polyline(coords, {
+        color: item.color,
+        weight: 7,
+        opacity: 1,
+        lineCap: 'round',
+      }).addTo(selectionLayer);
+      for (const point of [coords[0], coords[coords.length - 1]]) {
+        L.circleMarker(point, {
+          radius: 5,
+          color: '#fff',
+          weight: 2,
+          fillColor: item.color,
+          fillOpacity: 1,
+        }).addTo(selectionLayer);
+      }
+      baseLines[index]?.setStyle({ opacity: 0.22 });
+    });
+  };
+  document.addEventListener('focus-selection', (event) => applySelection(event.detail));
 
   const update = () => {
     const seconds = Number(slider.value);
