@@ -1,3 +1,14 @@
+export function isMultisportActivity(activity) {
+  if (activity?.sport) return activity.sport === 'multisport';
+  const sports = new Set(
+    (activity?.segments || [])
+      .filter((segment) => !segment.isTransition)
+      .map((segment) => segment.sport)
+      .filter(Boolean),
+  );
+  return sports.size > 1;
+}
+
 export function isOpenWaterActivity(activity) {
   if (activity?.sport !== 'swimming') return false;
   const subSport = activity.session?.subSport
@@ -26,6 +37,7 @@ export function isTrailRunningActivity(activity) {
 }
 
 export function activityTypeKey(activity) {
+  if (isMultisportActivity(activity)) return 'multisport';
   if (isOpenWaterActivity(activity)) return 'swimming:open-water';
   if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
   if (isTrailRunningActivity(activity)) return 'running:trail';
@@ -33,6 +45,7 @@ export function activityTypeKey(activity) {
 }
 
 export function activityTypeLabel(activity) {
+  if (isMultisportActivity(activity)) return 'Multisport';
   if (isOpenWaterActivity(activity)) return 'Open water swimming';
   if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
   if (isTrailRunningActivity(activity)) return 'Trail running';

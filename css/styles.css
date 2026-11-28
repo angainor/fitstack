@@ -826,6 +826,7 @@ button {
 
 .stats-table thead th {
   text-align: left;
+  vertical-align: top;
   padding: 7px 12px 8px;
   border-bottom: 1px solid var(--border);
   color: #9aa6b4;

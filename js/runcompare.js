@@ -15,9 +15,11 @@ import {
   escapeHtml,
   fmtDate,
   fmtDistance,
+  fmtDistanceValue,
   fmtDuration,
   fmtElevation,
   fmtPaceOrSpeed,
+  fmtPaceValue,
 } from './format.js';
 import {
   buildFocusPlots,
@@ -129,8 +131,8 @@ export function buildRunCompareHtml(activities, {
 
   const fmtIntervalLength = (meters) => {
     if (!Number.isFinite(meters) || meters <= 0) return '—';
-    if (meters < 1000) return `${Math.round(meters)} m`;
-    return `${(meters / 1000).toFixed(2)} km`;
+    const km = meters / 1000;
+    return km >= 10 ? km.toFixed(1) : km.toFixed(2);
   };
   const allLaps = runs.flatMap((run) => run.laps.laps);
   const intervalCounts = new Map(RUN_INTERVAL_ORDER.map((type) => [type, 0]));
@@ -149,7 +151,7 @@ export function buildRunCompareHtml(activities, {
     </label>`;
     }).join('');
   const fmtStride = (value) => (
-    Number.isFinite(value) ? `${value.toFixed(2)} m` : '—'
+    Number.isFinite(value) ? value.toFixed(2) : '—'
   );
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
   const hasStride = runs.some((run) => run.laps.laps.some(
@@ -199,7 +201,7 @@ export function buildRunCompareHtml(activities, {
     }
     const timer = Number.isFinite(lap.timer) ? fmtDuration(lap.timer) : '—';
     const pace = lap.distance > 0 && lap.timer > 0
-      ? fmtPaceOrSpeed(lap.distance / lap.timer, 'running')
+      ? fmtPaceValue(lap.distance / lap.timer)
       : '—';
     const vo2max = Number.isFinite(lap.vo2max) ? lap.vo2max.toFixed(1) : '—';
     const hr = Number.isFinite(lap.avgHr) ? Math.round(lap.avgHr) : '—';
@@ -236,7 +238,7 @@ export function buildRunCompareHtml(activities, {
         <td class="activity-cell"><span class="dot" style="background:${run.color}"></span>${escapeHtml(run.activity.name)}</td>
         <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
         <td data-col="cum">${Number.isFinite(cumulative)
-          ? escapeHtml(fmtDistance(cumulative)) : '—'}</td>
+          ? escapeHtml(fmtDistanceValue(cumulative)) : '—'}</td>
         ${lapCells(lap, runIndex, run.maxHr)}
       </tr>`;
     }).join('');
@@ -302,7 +304,7 @@ export function buildRunCompareHtml(activities, {
     const summary = summarizeRun(run);
     return `<td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
       <td data-col="time" data-sum-run="${runIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
-      <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceOrSpeed(summary.pace, 'running'))}</td>
+      <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceValue(summary.pace))}</td>
       <td data-col="vo2max" data-sum-run="${runIndex}" data-sum-metric="vo2max">${Number.isFinite(summary.vo2max)
         ? summary.vo2max.toFixed(1) : '—'}</td>
       <td data-col="hr" data-sum-run="${runIndex}" data-sum-metric="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
@@ -316,18 +318,19 @@ export function buildRunCompareHtml(activities, {
     ${summaryCellsForRun(run, runIndex)}
   </tr>`).join('');
   const summaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
-    + '<th data-col="dist">Distance</th>'
-    + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
-    + '<th data-col="vo2max">VO2max</th>'
-    + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
-    + (hasStride ? '<th data-col="stride">Stride</th>' : '');
-  const lapHeaders = '<th data-col="cum">Cum. dist</th>'
-    + '<th data-col="type">Type</th><th data-col="dist">Length</th>'
-    + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
-    + '<th data-col="vo2max">VO2max</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence" title="steps per minute">Cadence</th>'
-    + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '');
+    + '<th data-col="dist">Distance <span class="th-unit">[km]</span></th>'
+    + '<th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th>'
+    + '<th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>'
+    + (hasStride ? '<th data-col="stride">Stride <span class="th-unit">[m]</span></th>' : '');
+  const lapHeaders = '<th data-col="cum">Cum. dist <span class="th-unit">[km]</span></th>'
+    + '<th data-col="type">Type</th><th data-col="dist">Length <span class="th-unit">[km]</span></th>'
+    + '<th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th>'
+    + '<th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence" title="steps per minute">Cadence <span class="th-unit">[spm]</span></th>'
+    + (hasStride ? '<th data-col="stride" title="metres per step">Stride <span class="th-unit">[m]</span></th>' : '');
   const athleteCards = runs.map((run) => {
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === run.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
@@ -630,7 +633,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   text-align:right; white-space:nowrap; }
 .lap-table th:first-child, .lap-table td:first-child { text-align:left; }
 .lap-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
 .lap-table .lap-num { font-weight:600; vertical-align:middle; }
 .lap-table thead th:first-child,
 .lap-table td.lap-num,
@@ -662,7 +665,11 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
 .summary-table th:first-child, .summary-table td:first-child { text-align:left; }
 .summary-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.summary-table .th-unit, .lap-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .lap-table .summary-row td, .lap-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
@@ -771,9 +778,8 @@ ${mapScript}
   const pad2 = (value) => String(Math.floor(Math.abs(value))).padStart(2, '0');
   const fmtDistance = (meters) => {
     if (!Number.isFinite(meters) || meters <= 0) return '—';
-    return meters < 1000
-      ? Math.round(meters) + ' m'
-      : (meters / 1000).toFixed(2) + ' km';
+    const km = meters / 1000;
+    return km >= 10 ? km.toFixed(1) : km.toFixed(2);
   };
   const fmtDuration = (seconds) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return '—';
@@ -790,7 +796,7 @@ ${mapScript}
     const total = Math.round(secondsPerKm);
     const minutes = Math.floor(total / 60);
     const secs = total % 60;
-    return minutes + ':' + pad2(secs) + ' /km';
+    return minutes + ':' + pad2(secs);
   };
   const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
   const vo2maxSettings = ${JSON.stringify(vo2maxSettings || {})};
@@ -888,7 +894,7 @@ ${mapScript}
       setSummary(run, 'cadence', cadenceWeight > 0
         ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
       setSummary(run, 'stride', strideDistance > 0
-        ? (strideSum / strideDistance).toFixed(2) + ' m' : '—');
+        ? (strideSum / strideDistance).toFixed(2) : '—');
     }
   };
 

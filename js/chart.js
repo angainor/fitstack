@@ -330,7 +330,7 @@ export class OverlayChart {
 
   _syncCadenceMode(visible) {
     const units = new Set(visible.map((activity) => (
-      isRunLike(activity.sport) ? 'spm' : 'rpm'
+      isRunLike(activity.sport) || activity.sport === 'swimming' ? 'spm' : 'rpm'
     )));
     const unit = units.size === 0
       ? 'rpm'

@@ -16,6 +16,7 @@ import { buildRunCompareHtml } from './runcompare.js';
 import { buildActivityCompareHtml } from './activitycompare.js';
 import { buildSwimFocusHtml } from './swimcompare.js';
 import { buildBikeCompareHtml } from './bikecompare.js';
+import { buildMultisportFocusHtml } from './multisportcompare.js';
 import { isBikeActivity } from './bike.js';
 import { loadWorkoutData, saveWorkoutAttachment } from './workout-api.js';
 import { initWorkoutEditor } from './workout-editor.js';
@@ -34,11 +35,15 @@ import {
   resolveComparisonSnapshot,
 } from './comparison-state.js';
 import { activityFromSummary, buildActivitySummary } from './activity-summary.js';
-import { activityTypeKey, activityTypeLabel } from './activity-type.js';
+import { activityTypeKey, activityTypeLabel, isMultisportActivity, isOpenWaterActivity } from './activity-type.js';
 import { activityDuration, buildRunLaps, buildRunRoute } from './run.js';
 import {
   fmtDuration,
   fmtDistance,
+  fmtDistanceValue,
+  fmtPaceValue,
+  fmtSpeedValue,
+  fmtElevationValue,
   fmtPaceOrSpeed,
   fmtDate,
   fmtDelta,
@@ -798,20 +803,20 @@ const STAT_LABELS = {
   activity: ['Activity'],
   date: ['Date'],
   time: ['Time'],
-  distance: ['Distance'],
-  hr: ['Heart rate', 'avg / max · bpm'],
-  power: ['Power', 'avg / NP / max · W'],
-  speed: ['Speed', 'average'],
-  pace: ['Pace', 'average'],
-  vo2max: ['VO2max', 'mL/kg/min'],
-  paceSpeed: ['Speed / pace', 'average'],
-  elevation: ['Elev. gain', 'meters'],
-  cadence: ['Cadence', 'rpm'],
-  calories: ['Calories', 'kcal'],
-  swimPace: ['Avg pace', 'per 100 m'],
-  strokes: ['Strokes', 'total'],
-  swolf: ['SWOLF', 'per length'],
-  strokeLength: ['Strokes/length', 'average'],
+  distance: ['Distance', '[km]'],
+  hr: ['Heart rate', '[bpm]'],
+  power: ['Power', '[W]'],
+  speed: ['Speed', '[km/h]'],
+  pace: ['Pace', '[/km]'],
+  vo2max: ['VO2max', '[mL/kg/min]'],
+  paceSpeed: ['Speed / pace', ''],
+  elevation: ['Elev. gain', '[m]'],
+  cadence: ['Cadence', ''],
+  calories: ['Calories', '[kcal]'],
+  swimPace: ['Avg pace', '[/100 m]'],
+  strokes: ['Strokes', ''],
+  swolf: ['SWOLF', ''],
+  strokeLength: ['Strokes/length', ''],
 };
 
 function statsSchema(activities) {
@@ -835,7 +840,12 @@ function statsColumns(schema, activities) {
   const columns = ['activity', 'date', 'time', 'distance'];
 
   if (schema === 'swim') {
-    columns.push('swimPace', 'strokes', 'swolf', 'strokeLength', 'hr');
+    const hasPoolSwim = activities.some((activity) => (
+      activity.sport === 'swimming' && !isOpenWaterActivity(activity)
+    ));
+    columns.push('swimPace', 'strokes');
+    if (hasPoolSwim) columns.push('swolf');
+    columns.push('strokeLength', 'hr');
   } else if (schema === 'run') {
     columns.push('hr');
     if (hasPower) columns.push('power');
@@ -937,13 +947,31 @@ function sortedActivities(activities) {
   });
 }
 
-function renderStatsHead(columns, schema) {
+function renderStatsHead(columns, schema, activities = []) {
   if (!els.statsHead) return;
   els.statsHead.innerHTML = `<tr>${columns.map((key) => {
     const [label, defaultSub = ''] = STAT_LABELS[key] || [key];
     let sub = defaultSub;
     if (key === 'cadence') {
-      sub = schema === 'run' ? 'spm' : schema === 'bike' ? 'rpm' : 'rpm / spm';
+      const units = new Set(activities.map((activity) => (
+        activity.sport === 'swimming' || isRunLike(activity.sport) ? 'spm' : 'rpm'
+      )));
+      if (!units.size) {
+        sub = schema === 'run' ? '[spm]' : (schema === 'bike' ? '[rpm]' : '[rpm / spm]');
+      } else if (units.size === 1) {
+        sub = `[${[...units][0]}]`;
+      } else {
+        sub = '[rpm / spm]';
+      }
+    }
+    if (key === 'paceSpeed') {
+      const units = [];
+      if (activities.some((activity) => (
+        activity.sport !== 'swimming' && !isRunLike(activity.sport)
+      ))) units.push('km/h');
+      if (activities.some((activity) => isRunLike(activity.sport))) units.push('/km');
+      if (activities.some((activity) => activity.sport === 'swimming')) units.push('/100 m');
+      sub = `[${units.join(' · ') || 'speed / pace'}]`;
     }
     const active = state.sortKey === key;
     const ariaSort = active
@@ -976,10 +1004,15 @@ function isRunFocusActivity(activity) {
 function isGenericFocusActivity(activity) {
   return !isBikeActivity(activity)
     && activity.sport !== 'swimming'
-    && !/run/i.test(activity.sport || '');
+    && !/run/i.test(activity.sport || '')
+    && !isMultisportActivity(activity);
 }
 
 function compareMode(selected) {
+  if (selected.length >= 1 && selected.length <= 4
+    && selected.every((activity) => isMultisportActivity(activity))) {
+    return 'multisport';
+  }
   if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isRunFocusActivity(activity))) {
     return 'runs';
@@ -1014,6 +1047,8 @@ function syncCompareButton() {
       els.compareSelected.textContent = `Compare ${selected.length} bikes`;
     } else if (mode === 'activities') {
       els.compareSelected.textContent = `Compare ${selected.length} activities`;
+    } else if (mode === 'multisport') {
+      els.compareSelected.textContent = `Compare ${selected.length} multisport`;
     } else {
       els.compareSelected.textContent = 'Compare selected';
     }
@@ -1039,6 +1074,8 @@ function openSelectedCompare() {
     openBikeCompare();
   } else if (mode === 'activities') {
     openActivityCompare();
+  } else if (mode === 'multisport') {
+    openMultisportCompare();
   } else {
     toast('Select 1–4 activities', 'warn');
   }
@@ -1075,6 +1112,10 @@ function updateStats() {
     Number.isFinite(value) ? Math.round(value).toLocaleString() : '—'
   );
   const decimal = (value) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+  const paceSpeedValue = (speed, sport) => {
+    if (!Number.isFinite(speed) || speed <= 0.1) return '—';
+    return isRunLike(sport) ? fmtPaceValue(speed) : fmtSpeedValue(speed);
+  };
 
   const filtered = filteredActivities();
   const filteredIds = new Set(filtered.map((activity) => activity.id));
@@ -1090,7 +1131,7 @@ function updateStats() {
     state.sortKey = 'date';
     state.sortDir = 'desc';
   }
-  renderStatsHead(columns, schema);
+  renderStatsHead(columns, schema, schemaActivities);
 
   els.filterCount.textContent = `${filtered.length} of ${state.activities.length}`;
   syncCompareButton();
@@ -1139,7 +1180,8 @@ function updateStats() {
     const comparable = isRunLike(activity.sport)
       || activity.sport === 'swimming'
       || isBikeActivity(activity)
-      || isGenericFocusActivity(activity);
+      || isGenericFocusActivity(activity)
+      || isMultisportActivity(activity);
     const compareChecked = state.compareSelection.has(activity.id);
     const compareControl = comparable
       ? `<input type="checkbox" class="row-compare" data-compare-id="${activity.id}"
@@ -1173,24 +1215,24 @@ function updateStats() {
         case 'time':
           return `<td>${escapeHtml(fmtDuration(stats.duration))}${deltaCell(stats.duration, base.duration, isBaseline)}</td>`;
         case 'distance':
-          return `<td>${escapeHtml(fmtDistance(distance))}${deltaCell(distance, baseDistance, isBaseline)}</td>`;
+          return `<td>${escapeHtml(fmtDistanceValue(distance))}${deltaCell(distance, baseDistance, isBaseline)}</td>`;
         case 'hr':
           return `<td>${pair(stats.avgHr, stats.maxHr)}${deltaCell(stats.avgHr, base.avgHr, isBaseline)}</td>`;
         case 'power':
           return `<td>${triple(stats.avgPower, stats.normalizedPower, stats.maxPower)}${deltaCell(stats.avgPower, base.avgPower, isBaseline)}</td>`;
         case 'speed':
         case 'pace':
-          return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
+          return `<td>${escapeHtml(paceSpeedValue(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         case 'paceSpeed': {
           if (activity.sport === 'swimming' && swim) {
-            return `<td>${escapeHtml(fmtSwimPace(swim.avgPace))} <span class="th-sub">/100 m</span>${deltaCell(swim.avgPace, baseSwim?.avgPace, isBaseline)}</td>`;
+            return `<td>${escapeHtml(fmtSwimPace(swim.avgPace))}${deltaCell(swim.avgPace, baseSwim?.avgPace, isBaseline)}</td>`;
           }
-          return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
+          return `<td>${escapeHtml(paceSpeedValue(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         }
         case 'vo2max':
           return `<td>${decimal(stats.vo2max)}</td>`;
         case 'elevation':
-          return `<td>${escapeHtml(fmtElevation(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
+          return `<td>${escapeHtml(fmtElevationValue(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
         case 'cadence': {
           const cadence = displayCadence(stats.avgCadence, activity.sport);
           return `<td>${count(cadence)}${deltaCell(cadence, baseCadence, isBaseline)}</td>`;
@@ -1590,6 +1632,60 @@ async function openActivityCompare() {
   );
   win.document.close();
   await renderActivityCompareWindow();
+  win.focus();
+}
+
+let multisportCompareState = null;
+
+async function renderMultisportCompareWindow() {
+  const context = multisportCompareState;
+  if (!context || context.win.closed) return;
+  const selected = context.ids
+    .map((id) => state.activities.find((activity) => activity.id === id))
+    .filter(Boolean);
+  if (!selected.length) return;
+
+  context.win.document.open();
+  context.win.document.write(buildMultisportFocusHtml(selected, {
+    dark: currentTheme() === 'dark',
+    athleteProfile: context.athleteProfile,
+    vo2maxSettings: context.vo2maxSettings,
+  }));
+  context.win.document.close();
+}
+
+async function openMultisportCompare() {
+  let selected = getCompareActivities();
+  if (compareMode(selected) !== 'multisport') {
+    toast('Choose 1–4 multisport activities', 'warn');
+    return;
+  }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
+  const [athleteProfile, settingsData] = await Promise.all([
+    loadAthleteProfile().catch(() => null),
+    loadSettings().catch(() => ({ settings: null })),
+  ]);
+  const vo2maxSettings = settingsData?.settings
+    ? vo2maxOptions(settingsData.settings) : null;
+
+  const win = window.open('', '_blank', 'width=1500,height=950');
+  if (!win) {
+    toast('Allow pop-ups to open the multisport window', 'error');
+    return;
+  }
+  multisportCompareState = {
+    ids: selected.map((activity) => activity.id),
+    win,
+    athleteProfile,
+    vo2maxSettings,
+  };
+  win.document.write(
+    '<!doctype html><title>Multisport</title>'
+    + '<p style="font-family: sans-serif; padding: 24px">Loading activity…</p>',
+  );
+  win.document.close();
+  await renderMultisportCompareWindow();
   win.focus();
 }
 

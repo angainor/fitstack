@@ -89,7 +89,7 @@ test('chart: swim-only visible set uses pace per 100 m', () => {
   assert.equal(chart.speedUnit, 'km/h');
 });
 
-test('chart: running cadence is doubled for the plot, cycling cadence is not', () => {
+test('chart: running and swimming cadence are doubled, cycling cadence is not', () => {
   const chart = Object.create(OverlayChart.prototype);
   chart.options = { smoothing: 0 };
   chart._cache = new Map();
@@ -100,6 +100,11 @@ test('chart: running cadence is doubled for the plot, cycling cadence is not', (
     sport: 'running',
     samples: [{ elapsed: 0, cad: 84 }],
   }, cadence);
+  const swim = chart._series({
+    id: 'swim',
+    sport: 'swimming',
+    samples: [{ elapsed: 0, cad: 30 }],
+  }, cadence);
   const bike = chart._series({
     id: 'bike',
     sport: 'cycling',
@@ -107,5 +112,14 @@ test('chart: running cadence is doubled for the plot, cycling cadence is not', (
   }, cadence);
 
   assert.deepEqual(run, [168]);
+  assert.deepEqual(swim, [60]);
   assert.deepEqual(bike, [84]);
+});
+
+test('chart: swimming cadence is labelled spm', () => {
+  const chart = Object.create(OverlayChart.prototype);
+  chart._panels = new Map();
+  chart.cadenceUnit = 'rpm';
+  chart._syncCadenceMode([{ sport: 'swimming' }]);
+  assert.equal(chart.cadenceUnit, 'spm');
 });

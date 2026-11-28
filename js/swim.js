@@ -34,6 +34,7 @@ export const SWIM_INTERVAL_ORDER = [
 ];
 
 export function isSwimActivity(activity) {
+  if (activity?.sport === 'multisport') return false;
   return activity?.sport === 'swimming'
     || (activity?.laps || []).some((lap) => Number.isFinite(lap.swimStroke));
 }
@@ -133,7 +134,7 @@ export function buildSwimSummary(activity) {
     ? distanceLaps.reduce((total, lap) => total + lap.distance, 0)
     : null;
   const session = activity?.session || {};
-  const isOpenWater = session.subSport === 18;
+  const isOpenWater = Number(session.subSport) === 18 || Number(activity?.subSport) === 18;
   const distance = isOpenWater
     ? (recordedDistance ?? lapDistance)
     : ((Number.isFinite(activity?.poolLength) || poolLaps)
@@ -193,7 +194,7 @@ export function buildSwimSummary(activity) {
     avgPace,
     avgCadence,
     avgStrokePerLength,
-    swolf,
+    swolf: isOpenWater ? null : swolf,
     isOpenWater,
   };
 }

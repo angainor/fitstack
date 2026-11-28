@@ -11,6 +11,8 @@ export function buildSwimMap({
   mapId = 'swim-map',
   subtitle = 'Real elapsed time; the longest open-water swim sets the slider. A shorter swim stays at its finish.',
   longestLabel = 'longest swim',
+  playback = true,
+  title = 'Route playback',
 } = {}) {
   const items = [];
   for (const [index, swim] of swims.entries()) {
@@ -38,18 +40,26 @@ export function buildSwimMap({
       ${item.label} · ${escapeHtml(item.name)}
       <b id="readout-${item.key}">0:00</b></span>`
   )).join('');
-
-  const section = `<section class="panel">
-    <h2>Route playback</h2>
-    <p class="sub">${escapeHtml(subtitle)}</p>
-    <div id="${escapeHtml(mapId)}" class="swim-map"></div>
-    <div class="swim-playback">
+  const legendItems = [...new Map(items.map((item) => [
+    `${item.color}:${item.name}`,
+    item,
+  ])).values()];
+  const legend = legendItems.map((item) => (
+    `<span><i class="swim-map-dot" style="background:${item.color}"></i>${escapeHtml(item.name)}</span>`
+  )).join('');
+  const playbackSection = `<div class="swim-playback">
       <div class="swim-playback-head"><strong id="playback-time">0:00</strong>
         <span class="muted">${escapeHtml(longestLabel)} ${escapeHtml(fmtDuration(maxTime))}</span></div>
       <input id="time-slider" type="range" min="0" max="${sliderMax}"
         step="1" value="0" aria-label="Real elapsed time">
       <div class="swim-readouts">${readouts}</div>
-    </div>
+    </div>`;
+
+  const section = `<section class="panel">
+    <h2>${escapeHtml(title)}</h2>
+    <p class="sub">${escapeHtml(subtitle)}</p>
+    <div id="${escapeHtml(mapId)}" class="swim-map"></div>
+    ${playback ? playbackSection : `<div class="swim-readouts swim-legend">${legend}</div>`}
   </section>`;
 
   const tileUrl = dark
@@ -68,9 +78,10 @@ export function buildSwimMap({
 <script>
 (() => {
   const data = ${JSON.stringify(data)};
+  const playback = ${JSON.stringify(playback)};
   const mapElement = document.getElementById(${JSON.stringify(mapId)});
-  const slider = document.getElementById('time-slider');
-  if (!mapElement || !slider) return;
+  const slider = playback ? document.getElementById('time-slider') : null;
+  if (!mapElement || (playback && !slider)) return;
   const clock = (seconds) => {
     const total = Math.max(0, Math.round(seconds));
     const hours = Math.floor(total / 3600);
@@ -120,10 +131,12 @@ export function buildSwimMap({
     const allPoints = data.flatMap((item) => item.route)
       .map((point) => [point.lat, point.lon]);
     map.fitBounds(L.latLngBounds(allPoints), { padding: [24, 24] });
-    markers = data.map((item) => L.circleMarker(
-      [item.route[0].lat, item.route[0].lon],
-      { radius: 8, color: '#fff', weight: 2, fillColor: item.color, fillOpacity: 1 },
-    ).addTo(map));
+    if (playback) {
+      markers = data.map((item) => L.circleMarker(
+        [item.route[0].lat, item.route[0].lon],
+        { radius: 8, color: '#fff', weight: 2, fillColor: item.color, fillOpacity: 1 },
+      ).addTo(map));
+    }
   } else {
     mapElement.innerHTML =
       '<p class="map-error">Map unavailable: Leaflet/Esri basemap could not load (internet required).</p>';
@@ -187,6 +200,7 @@ export function buildSwimMap({
   document.addEventListener('focus-selection', (event) => applySelection(event.detail));
 
   const update = () => {
+    if (!playback) return;
     const seconds = Number(slider.value);
     document.getElementById('playback-time').textContent = clock(seconds);
     data.forEach((item, index) => {
@@ -200,8 +214,10 @@ export function buildSwimMap({
     });
     document.dispatchEvent(new CustomEvent('focus-playback', { detail: { seconds } }));
   };
-  slider.addEventListener('input', update);
-  update();
+  if (playback) {
+    slider.addEventListener('input', update);
+    update();
+  }
 })();
 </script>`;
 

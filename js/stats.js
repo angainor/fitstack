@@ -163,8 +163,12 @@ export function computeStats(samples, { session = null, range = null } = {}) {
   const maxHr = max(hrValues);
 
   const powerValues = finiteValues(points, 'power', { allowZero: true });
-  const avgPower = mean(powerValues);
-  const maxPower = max(powerValues);
+  const avgPower = !range && Number.isFinite(session?.avgPower)
+    ? session.avgPower
+    : mean(powerValues);
+  const maxPower = !range && Number.isFinite(session?.maxPower)
+    ? session.maxPower
+    : max(powerValues);
   const np = powerValues.length >= 30 ? normalizedPower(points) : null;
 
   const cadenceValues = finiteValues(points, 'cad', { positive: true });
@@ -172,7 +176,13 @@ export function computeStats(samples, { session = null, range = null } = {}) {
   const maxCadence = max(cadenceValues);
 
   const hasElevation = points.some((sample) => Number.isFinite(sample.alt));
-  const elevation = hasElevation ? elevationGainLoss(points) : null;
+  const elevationProfile = hasElevation ? elevationGainLoss(points) : null;
+  const elevationGain = !range && Number.isFinite(session?.ascent)
+    ? session.ascent
+    : (elevationProfile ? elevationProfile.gain : null);
+  const elevationLoss = !range && Number.isFinite(session?.descent)
+    ? session.descent
+    : (elevationProfile ? elevationProfile.loss : null);
 
   return {
     startTime: first.t,
@@ -188,8 +198,8 @@ export function computeStats(samples, { session = null, range = null } = {}) {
     normalizedPower: np,
     avgCadence,
     maxCadence,
-    elevationGain: elevation ? elevation.gain : null,
-    elevationLoss: elevation ? elevation.loss : null,
+    elevationGain,
+    elevationLoss,
     calories: session && Number.isFinite(session.calories) ? session.calories : null,
     sampleCount: points.length,
   };

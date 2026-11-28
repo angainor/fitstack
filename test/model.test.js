@@ -68,6 +68,7 @@ test('format: durations, paces and deltas', () => {
   assert.equal(fmtDelta(110, 100), '+10.0%');
   assert.equal(fmtDelta(90, 100), '-10.0%');
   assert.equal(displayCadence(84, 'running'), 168);
+  assert.equal(displayCadence(84, 'swimming'), 168);
   assert.equal(displayCadence(84, 'cycling'), 84);
   assert.equal(displayCadence(undefined, 'running'), undefined);
   assert.equal(normalizeSport('Biking'), 'cycling');

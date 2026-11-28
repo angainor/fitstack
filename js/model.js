@@ -83,6 +83,7 @@ const SPORT_LABELS = {
   e_biking: 'E-biking',
   cross_country_skiing: 'XC skiing',
   alpine_skiing: 'Alpine skiing',
+  multisport: 'Multisport',
   generic: 'Activity',
 };
 
@@ -264,6 +265,66 @@ function pickSession(parsed, samples) {
 }
 
 /**
+ * Split a normalized multisport activity into one segment per FIT session.
+ * Samples and laps keep their race-global timestamps; each segment keeps its
+ * own session totals and its own laps for future lap-by-lap comparison.
+ */
+export function buildActivitySegments(activity) {
+  const sessions = (activity?.sessions || [])
+    .filter((session) => session && Number.isFinite(session.startTime))
+    .sort((a, b) => a.startTime - b.startTime);
+  if (sessions.length < 2) return [];
+  const samples = activity?.samples || [];
+  const laps = activity?.laps || [];
+  const lastSample = samples[samples.length - 1];
+  const segments = [];
+  for (const [index, session] of sessions.entries()) {
+    const startTime = session.startTime;
+    const elapsed = Number.isFinite(session.elapsed) ? session.elapsed : null;
+    const timer = Number.isFinite(session.timer) && session.timer > 0
+      ? session.timer : elapsed;
+    const nextStart = sessions[index + 1]?.startTime;
+    const fallbackEnd = Number.isFinite(nextStart) ? nextStart : lastSample?.t;
+    const endTime = Number.isFinite(elapsed) && elapsed > 0
+      ? startTime + elapsed * 1000
+      : fallbackEnd;
+    if (!Number.isFinite(endTime) || endTime <= startTime) continue;
+    const isLast = index === sessions.length - 1;
+    const segmentSamples = samples.filter((sample) => (
+      sample.t >= startTime && (isLast ? sample.t <= endTime : sample.t < endTime)
+    ));
+    const segmentLaps = laps.filter((lap) => (
+      Number.isFinite(lap.startTime)
+      && lap.startTime >= startTime
+      && (isLast ? lap.startTime <= endTime : lap.startTime < endTime)
+    ));
+    const sport = normalizeSport(session.sport);
+    const stats = computeStats(segmentSamples, { session });
+    segments.push({
+      session: { ...session },
+      sport,
+      sportLabel: sportLabel(sport),
+      subSport: session.subSport ?? null,
+      isTransition: Number(session.sport) === 3 || sport === 'transition',
+      startTime,
+      endTime,
+      timer: timer ?? stats?.duration ?? null,
+      distance: Number.isFinite(session.distance)
+        ? session.distance
+        : (stats?.distance ?? null),
+      stats,
+      samples: segmentSamples,
+      laps: segmentLaps,
+    });
+  }
+  return segments.filter((segment) => (
+    segment.samples.length >= 2
+    || segment.laps.length > 0
+    || (Number.isFinite(segment.timer) && segment.timer > 0)
+  ));
+}
+
+/**
  * @param {Object} parsed raw record from parse.js or demo.js
  * @param {{sourceName?: string, sourceKey?: string, name?: string}} options
  */
@@ -310,7 +371,7 @@ export function normalizeActivity(parsed, options = {}) {
   sanitize(samples);
 
   const session = pickSession(parsed, samples);
-  const sport = normalizeSport(parsed.sport ?? session?.sport ?? options.sport ?? null);
+  const pickedSport = normalizeSport(parsed.sport ?? session?.sport ?? options.sport ?? null);
   const stats = computeStats(samples, { session });
   const name = cleanActivityName(
     options.name
@@ -319,18 +380,19 @@ export function normalizeActivity(parsed, options = {}) {
       || 'Activity',
   ) || 'Activity';
 
-  return {
+  const activity = {
     id: makeId(),
     sourceKey: options.sourceKey || null,
     sourceName: basename(sourceName),
     archiveName: parsed.archiveName || null,
     fileId: parsed.fileId || null,
     name,
-    sport,
-    sportLabel: sportLabel(sport),
+    sport: pickedSport,
+    sportLabel: sportLabel(pickedSport),
     date: new Date(startTime).toISOString(),
     samples,
     laps: parsed.laps || [],
+    sessions: (parsed.sessions || []).map((entry) => ({ ...entry })),
     session: session ? { ...session } : null,
     poolLength: session?.poolLength ?? null,
     stats,
@@ -346,4 +408,52 @@ export function normalizeActivity(parsed, options = {}) {
     },
     warnings: parsed.warnings || [],
   };
+  activity.segments = buildActivitySegments(activity);
+  const powerSegment = activity.segments.find((segment) => (
+    segment.sport === 'cycling' && Number.isFinite(segment.session?.avgPower)
+  ));
+  if (powerSegment && activity.stats) {
+    activity.stats.avgPower = powerSegment.session.avgPower;
+    if (Number.isFinite(powerSegment.session.maxPower)) {
+      activity.stats.maxPower = powerSegment.session.maxPower;
+    }
+    if (Number.isFinite(powerSegment.stats?.normalizedPower)) {
+      activity.stats.normalizedPower = powerSegment.stats.normalizedPower;
+    }
+  }
+  const sessionAscent = activity.segments
+    .map((segment) => segment.session?.ascent)
+    .filter(Number.isFinite);
+  const sessionDescent = activity.segments
+    .map((segment) => segment.session?.descent)
+    .filter(Number.isFinite);
+  if (activity.stats) {
+    if (sessionAscent.length) {
+      activity.stats.elevationGain = sessionAscent
+        .reduce((total, value) => total + value, 0);
+    }
+    if (sessionDescent.length) {
+      activity.stats.elevationLoss = sessionDescent
+        .reduce((total, value) => total + value, 0);
+    }
+  }
+  const sessionCalories = activity.segments.reduce((total, segment) => (
+    Number.isFinite(segment.session?.calories)
+      ? total + segment.session.calories
+      : total
+  ), 0);
+  if (sessionCalories > 0 && activity.stats) {
+    activity.stats.calories = sessionCalories;
+  }
+  const raceSports = new Set(
+    activity.segments
+      .filter((segment) => !segment.isTransition)
+      .map((segment) => segment.sport)
+      .filter(Boolean),
+  );
+  if (raceSports.size > 1) {
+    activity.sport = 'multisport';
+    activity.sportLabel = sportLabel('multisport');
+  }
+  return activity;
 }

@@ -33,6 +33,41 @@ export function fmtDistance(meters) {
   return `${km.toFixed(2)} km`;
 }
 
+/** Distance in km without the unit, for table cells. */
+export function fmtDistanceValue(meters) {
+  if (!Number.isFinite(meters)) return '—';
+  const km = meters / 1000;
+  if (km >= 100) return km.toFixed(0);
+  if (km >= 10) return km.toFixed(1);
+  return km.toFixed(2);
+}
+
+/** Pace in m:ss without the /km suffix, for table cells. */
+export function fmtPaceValue(metersPerSecond) {
+  if (!Number.isFinite(metersPerSecond) || metersPerSecond <= 0.1) return '—';
+  let seconds = Math.round(1000 / metersPerSecond);
+  const minutes = Math.floor(seconds / 60);
+  seconds %= 60;
+  return `${minutes}:${pad(seconds)}`;
+}
+
+/** Speed in km/h without the unit, for table cells. */
+export function fmtSpeedValue(metersPerSecond) {
+  return Number.isFinite(metersPerSecond) ? (metersPerSecond * 3.6).toFixed(1) : '—';
+}
+
+export function fmtHrValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
+export function fmtPowerValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
+export function fmtElevationValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
 export function fmtDistanceShort(meters) {
   if (!Number.isFinite(meters)) return '—';
   return `${(meters / 1000).toFixed(meters / 1000 >= 10 ? 1 : 2)} km`;
@@ -76,12 +111,13 @@ export function fmtCadence(value) {
 }
 
 /**
- * Garmin records running cadence as cycles per minute for one leg; display it
- * as total steps per minute. Cycling cadence stays in rpm.
+ * Garmin records running cadence as cycles per minute for one leg and swim
+ * cadence the same way for one arm; display both as total steps/strokes per
+ * minute. Cycling cadence stays in rpm.
  */
 export function displayCadence(value, sport) {
   if (!Number.isFinite(value)) return value;
-  return isRunLike(sport) ? value * 2 : value;
+  return isRunLike(sport) || sport === 'swimming' ? value * 2 : value;
 }
 
 export function fmtElevation(value) {

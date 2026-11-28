@@ -13,11 +13,13 @@ import {
 } from './swim.js';
 import { deviceLabel } from './device.js';
 import {
+  displayCadence,
   escapeHtml,
   fmtDate,
   fmtDistance,
   fmtDuration,
   fmtHr,
+  fmtHrValue,
   fmtSwimPace,
 } from './format.js';
 import {
@@ -84,8 +86,9 @@ export function buildSwimFocusHtml(activities, {
   const strokeLabel = swims.flatMap((swim) => swim.groups)[0]?.strokeLabel
     || 'Swim';
   const allIntervals = swims.flatMap((swim) => swim.intervals);
+  const hasPoolSwim = swims.some((swim) => !swim.summary?.isOpenWater);
   const fmtMeters = (value) => (
-    Number.isFinite(value) ? `${Math.round(value)} m` : '—'
+    Number.isFinite(value) ? String(Math.round(value)) : '—'
   );
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
   const intervalCounts = new Map(SWIM_INTERVAL_ORDER.map((type) => [type, 0]));
@@ -108,7 +111,7 @@ export function buildSwimFocusHtml(activities, {
     ['time', 'Time'],
     ['pace', 'Pace'],
     ['strokes', 'Strokes'],
-    ['swolf', 'SWOLF'],
+    ...(hasPoolSwim ? [['swolf', 'SWOLF']] : []),
     ['hr', 'HR'],
     ['cadence', 'Cadence'],
   ];
@@ -138,7 +141,8 @@ export function buildSwimFocusHtml(activities, {
     </tr>`
   )).join('');
   const setHeaders = swims.map((swim) => (
-    `<th style="color:${swim.color}">${escapeHtml(swim.activity.name)}</th>`
+    `<th style="color:${swim.color}">${escapeHtml(swim.activity.name)}`
+    + ' <span class="th-unit">[/100 m]</span></th>'
   )).join('');
 
   const cards = swims.map((swim) => {
@@ -161,7 +165,7 @@ export function buildSwimFocusHtml(activities, {
         <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(stats.timer))}</dd></div>
         <div><dt>Avg interval pace</dt><dd>${escapeHtml(fmtSwimPace(stats.avgPace))}</dd></div>
         <div><dt>Strokes</dt><dd>${Number.isFinite(stats.totalStrokes) ? Math.round(stats.totalStrokes) : '—'}</dd></div>
-        <div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>
+        ${stats.isOpenWater ? '' : `<div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>`}
         <div><dt>Strokes/length</dt><dd>${Number.isFinite(stats.avgStrokePerLength) ? stats.avgStrokePerLength.toFixed(1) : '—'}</dd></div>
         <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(swim.activity.fileId))}</dd></div>
       </dl>
@@ -169,22 +173,23 @@ export function buildSwimFocusHtml(activities, {
   }).join('');
 
   const maxIntervals = Math.max(0, ...swims.map((swim) => swim.intervals.length));
+  const swolfHeader = hasPoolSwim ? '<th data-col="swolf">SWOLF</th>' : '';
   const lapHeaders = '<th data-col="type">Type</th>'
-    + '<th data-col="dist">Dist</th>'
+    + '<th data-col="dist">Dist <span class="th-unit">[m]</span></th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th>'
     + '<th data-col="strokes">Strokes</th>'
-    + '<th data-col="swolf">SWOLF</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + swolfHeader
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>';
   const summaryHeaders = '<th>Activity</th><th class="date-cell">Date</th>'
-    + '<th data-col="dist">Distance</th>'
+    + '<th data-col="dist">Distance <span class="th-unit">[m]</span></th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th>'
     + '<th data-col="strokes">Strokes</th>'
-    + '<th data-col="swolf">SWOLF</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + swolfHeader
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>';
   const lapRows = Array.from({ length: maxIntervals }, (_, index) => {
     const groupRows = [];
     swims.forEach((swim, swimIndex) => {
@@ -202,12 +207,13 @@ export function buildSwimFocusHtml(activities, {
         ? `<span class="stroke">${escapeHtml(interval.strokeLabel)}</span>`
         : '';
       const distance = Number.isFinite(interval.distance) && interval.distance > 0
-        ? `${Math.round(interval.distance)} m` : '—';
+        ? String(Math.round(interval.distance)) : '—';
       const strokes = interval.type === 'rest'
         ? '—'
         : (Number.isFinite(interval.strokes) ? Math.round(interval.strokes).toLocaleString() : '—');
       return `<tr class="${classes}" data-interval-type="${interval.type}"
         data-sync-row="lap-${index}" data-swim="${swimIndex}"
+        data-open-water="${swim.summary?.isOpenWater ? 'true' : 'false'}"
         data-distance="${dataNumber(interval.distance)}" data-timer="${dataNumber(interval.timer)}"
         data-hr="${dataNumber(interval.avgHr)}" data-cadence="${dataNumber(interval.cadence)}"
         data-strokes="${dataNumber(interval.strokes)}"
@@ -220,9 +226,10 @@ export function buildSwimFocusHtml(activities, {
         <td data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
         <td data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
         <td data-col="strokes">${strokes}</td>
-        <td data-col="swolf">${Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—'}</td>
-        <td data-col="hr">${escapeHtml(fmtHr(interval.avgHr))}</td>
-        <td data-col="cadence">${Number.isFinite(interval.cadence) ? Math.round(interval.cadence) : '—'}</td>
+        ${hasPoolSwim ? `<td data-col="swolf">${swim.summary?.isOpenWater ? '—' : (Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—')}</td>` : ''}
+        <td data-col="hr">${escapeHtml(fmtHrValue(interval.avgHr))}</td>
+        <td data-col="cadence">${Number.isFinite(interval.cadence)
+          ? Math.round(displayCadence(interval.cadence, 'swimming')) : '—'}</td>
       </tr>`;
     }).join('');
   }).join('');
@@ -236,10 +243,10 @@ export function buildSwimFocusHtml(activities, {
       <td data-col="pace" data-sum-swim="${swimIndex}" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
       <td data-col="strokes" data-sum-swim="${swimIndex}" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
         ? Math.round(summary.totalStrokes) : '—'}</td>
-      <td data-col="swolf" data-sum-swim="${swimIndex}" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
-      <td data-col="hr" data-sum-swim="${swimIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(swim.activity.stats?.avgHr))}</td>
+      ${hasPoolSwim ? `<td data-col="swolf" data-sum-swim="${swimIndex}" data-sum-metric="swolf">${summary.isOpenWater ? '—' : (Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—')}</td>` : ''}
+      <td data-col="hr" data-sum-swim="${swimIndex}" data-sum-metric="hr">${escapeHtml(fmtHrValue(swim.activity.stats?.avgHr))}</td>
       <td data-col="cadence" data-sum-swim="${swimIndex}" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
-        ? Math.round(summary.avgCadence) : '—'}</td>
+        ? Math.round(displayCadence(summary.avgCadence, 'swimming')) : '—'}</td>
     </tr>`;
   }).join('');
   const plotMetrics = [
@@ -249,7 +256,8 @@ export function buildSwimFocusHtml(activities, {
     { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
       value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
     { key: 'cadence', label: 'Stroke rate', short: 'Cadence', unit: 'spm', plotFormat: 'integer',
-      value: (sample) => sample.cad, format: numberLabel, minZero: true },
+      value: (sample) => displayCadence(sample.cad, 'swimming'),
+      format: numberLabel, minZero: true },
   ];
   const plotSection = buildFocusPlots({
     series: swims.map((swim) => ({
@@ -330,7 +338,11 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .set-table th:first-child, .set-table td:first-child,
 .interval-table th:first-child, .interval-table td:first-child { text-align:left; }
 .set-table thead th, .interval-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.set-table .th-unit, .interval-table .th-unit, .summary-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
 .set-cell { display:flex; flex-direction:column; gap:1px; }
 .set-cell strong { font-weight:650; }
 .set-cell span { color:${colors.muted}; font-size:10px; }
@@ -423,7 +435,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .summary-table .activity-cell { text-align:left; white-space:nowrap; }
 .summary-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
 .summary-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .selectable tbody tr { cursor:pointer; }
 .selectable tbody tr.is-selected td, .selectable tbody tr.is-selected th {
@@ -444,7 +456,7 @@ ${plotSection}
 <section class="panel">
   <h2>Set comparison · ${escapeHtml(strokeLabel)}</h2>
   ${distances.length ? `<div class="table-wrap"><table class="set-table selectable">
-    <thead><tr><th>Distance</th>${setHeaders}</tr></thead>
+    <thead><tr><th>Distance <span class="th-unit">[m]</span></th>${setHeaders}</tr></thead>
     <tbody>${setRows}</tbody></table></div>` : '<p class="muted">No grouped sets for this selection; individual intervals are below.</p>'}
 </section>
 <section class="panel">
@@ -510,11 +522,13 @@ ${plotSection}
       let swolfStrokes = 0;
       let swolfLengths = 0;
       let visible = 0;
+      let openWater = false;
       for (const row of document.querySelectorAll(
         '.interval-table tbody tr[data-swim="' + swim + '"]',
       )) {
         if (hidden.has(row.dataset.intervalType)) continue;
         visible += 1;
+        openWater = row.dataset.openWater === 'true';
         const lapDistance = num(row.dataset.distance);
         const lapTimer = num(row.dataset.timer);
         const hr = num(row.dataset.hr);
@@ -550,15 +564,17 @@ ${plotSection}
         }
         continue;
       }
-      set('dist', distance > 0 ? Math.round(distance) + ' m' : '—');
+      set('dist', distance > 0 ? String(Math.round(distance)) : '—');
       set('time', timer > 0 ? fmtDuration(timer) : '—');
       set('pace', distance > 0 && timer > 0 ? fmtPace((timer / distance) * 100) : '—');
       set('strokes', strokes > 0 ? String(Math.round(strokes)) : '—');
-      set('swolf', swolfLengths > 0
-        ? String(Math.round((swolfTimer + swolfStrokes) / swolfLengths)) : '—');
+      set('swolf', openWater
+        ? '—'
+        : (swolfLengths > 0
+          ? String(Math.round((swolfTimer + swolfStrokes) / swolfLengths)) : '—'));
       set('hr', hrWeight > 0 ? String(Math.round(hrSum / hrWeight)) : '—');
       set('cadence', cadenceWeight > 0
-        ? String(Math.round(cadenceSum / cadenceWeight)) : '—');
+        ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
     }
   };
 

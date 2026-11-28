@@ -173,23 +173,26 @@ export function buildFocusPlots({
   const hasDistance = maxDistance > 0;
 
   const figures = availableMetrics.map((metric) => {
+    const timeKey = metric.xTime || 'elapsed';
+    const distKey = metric.xDist || 'dist';
+    const localX = timeKey !== 'elapsed' || distKey !== 'dist';
     const pointsBySeries = validSeries.map((item) => {
       const raw = [];
       for (const sample of item.samples) {
         const value = metric.value(sample);
-        if (Number.isFinite(value)) {
-          let distance = null;
-          if (item.hasSampleDistance && Number.isFinite(sample.dist)) {
-            distance = sample.dist;
-          } else if (item.profile.length) {
-            distance = distanceFromProfile(item.profile, sample.elapsed);
-          }
-          raw.push({
-            t: sample.elapsed,
-            v: value,
-            d: distance,
-          });
+        const xTime = sample[timeKey];
+        if (!Number.isFinite(value) || !Number.isFinite(xTime)) continue;
+        let distance = null;
+        if (Number.isFinite(sample[distKey])) {
+          distance = sample[distKey];
+        } else if (!localX && !item.hasSampleDistance && item.profile.length) {
+          distance = distanceFromProfile(item.profile, sample.elapsed);
         }
+        raw.push({
+          t: xTime,
+          v: value,
+          d: distance,
+        });
       }
       let points = raw;
       if (points.length > MAX_POINTS) {
@@ -198,6 +201,19 @@ export function buildFocusPlots({
       }
       return { item, raw, points };
     });
+
+    let figureMaxTime = 1;
+    let figureMaxDistance = 0;
+    for (const entry of pointsBySeries) {
+      for (const point of entry.raw) {
+        if (Number.isFinite(point.t)) figureMaxTime = Math.max(figureMaxTime, point.t);
+        if (Number.isFinite(point.d)) figureMaxDistance = Math.max(figureMaxDistance, point.d);
+      }
+    }
+    if (!localX) {
+      figureMaxTime = maxTime;
+      figureMaxDistance = maxDistance;
+    }
 
     let min = Infinity;
     let max = -Infinity;
@@ -230,7 +246,7 @@ export function buildFocusPlots({
 
     const xFor = (seconds) => (
       PAD.left
-      + (Math.max(0, Math.min(maxTime, seconds)) / maxTime) * PLOT_WIDTH
+      + (Math.max(0, Math.min(figureMaxTime, seconds)) / figureMaxTime) * PLOT_WIDTH
     );
     const yFor = (value) => (
       PAD.top
@@ -300,7 +316,7 @@ export function buildFocusPlots({
       const anchor = fraction === 0 ? 'start' : (fraction === 1 ? 'end' : 'middle');
       return `<text class="plot-axis" x="${x.toFixed(1)}"`
         + ` y="${PAD.top + PLOT_HEIGHT + 16}"`
-        + ` text-anchor="${anchor}">${escapeHtml(clockLabel(maxTime * fraction))}</text>`;
+        + ` text-anchor="${anchor}">${escapeHtml(clockLabel(figureMaxTime * fraction))}</text>`;
     }).join('');
 
     const plotFormat = metric.plotFormat || 'integer';
@@ -309,8 +325,8 @@ export function buildFocusPlots({
     const maxPlaceholder = plotFormat === 'pace' ? 'm:ss' : 'max';
     const payload = {
       key: metric.key,
-      maxTime,
-      maxDistance,
+      maxTime: figureMaxTime,
+      maxDistance: figureMaxDistance,
       invert: Boolean(metric.invert),
       format: plotFormat,
       unit: metric.unit || '',
@@ -508,7 +524,9 @@ export function focusPlotCss(colors) {
   text-align:left; }
 .selection-table .date-cell { text-align:left; color:${colors.muted}; }
 .selection-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.selection-table .th-unit { display:block; margin-top:2px; color:${colors.muted};
+  font-size:9px; font-weight:400; text-transform:none; letter-spacing:0; }
 .selection-table .row-name { display:inline-flex; align-items:center; gap:5px; }
 .selection-table .row-name i { width:9px; height:9px; border-radius:50%; }
 .plot-tooltip { position:absolute; z-index:5; min-width:150px; max-width:280px;
@@ -1007,29 +1025,29 @@ export function focusPlotScript() {
   }
 
   const statsColumns = sport === 'run' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['vo2max', 'VO2max'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'], ['stride', 'Stride'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['pace', 'Pace', '/km'],
+    ['vo2max', 'VO2max', 'mL/kg/min'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'spm'], ['stride', 'Stride', 'm'],
   ] : sport === 'bike' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
-    ['power', 'Avg power'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['speed', 'Speed', 'km/h'],
+    ['power', 'Avg power', 'W'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'rpm'],
   ] : sport === 'swim' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['hr', 'Avg HR'], ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['pace', 'Pace', '/100 m'],
+    ['hr', 'Avg HR', 'bpm'], ['cadence', 'Cadence', 'spm'],
   ] : sport === 'activity' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
-    ['pace', 'Pace'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['speed', 'Speed', 'km/h'],
+    ['pace', 'Pace', '/km'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'rpm / spm'],
   ] : [
-    ['distance', 'Distance'], ['time', 'Time'], ['hr', 'Avg HR'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['hr', 'Avg HR', 'bpm'],
   ];
   const selectionDistance = (meters) => {
     if (!Number.isFinite(meters)) return '—';
     const km = meters / 1000;
-    if (km >= 100) return km.toFixed(0) + ' km';
-    if (km >= 10) return km.toFixed(1) + ' km';
-    return km.toFixed(2) + ' km';
+    if (km >= 100) return km.toFixed(0);
+    if (km >= 10) return km.toFixed(1);
+    return km.toFixed(2);
   };
   const selectionPace = (secondsPerUnit) => {
     if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
@@ -1104,10 +1122,10 @@ export function focusPlotScript() {
     }
     const speed = time > 0 && distance > 0 ? distance / time : null;
     const cadence = cadenceWeight > 0 ? cadenceSum / cadenceWeight : null;
-    const runCadence = cadence === null ? null
-      : (sport === 'run' ? cadence * 2 : cadence);
-    const stride = sport === 'run' && runCadence > 0 && time > 0
-      ? distance / (runCadence * (time / 60)) : null;
+    const displayedCadence = cadence === null ? null
+      : (sport === 'run' || sport === 'swim' ? cadence * 2 : cadence);
+    const stride = sport === 'run' && displayedCadence > 0 && time > 0
+      ? distance / (displayedCadence * (time / 60)) : null;
     const hr = hrWeight > 0 ? hrSum / hrWeight : null;
     return {
       distance,
@@ -1116,7 +1134,7 @@ export function focusPlotScript() {
       pace: speed > 0 ? (sport === 'swim' ? 100 / speed : 1000 / speed) : null,
       hr,
       power: powerWeight > 0 ? powerSum / powerWeight : null,
-      cadence: runCadence,
+      cadence: displayedCadence,
       elev: elevationSeen ? elevation : null,
       stride,
       vo2max: sport === 'run'
@@ -1135,17 +1153,17 @@ export function focusPlotScript() {
     if (!stats) return '—';
     if (key === 'distance') return selectionDistance(stats.distance);
     if (key === 'time') return stats.time > 0 ? clock(stats.time) : '—';
-    if (key === 'pace') return selectionPace(stats.pace) + (sport === 'swim' ? ' /100 m' : ' /km');
-    if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) + ' km/h' : '—';
-    if (key === 'power') return Number.isFinite(stats.power) ? Math.round(stats.power) + ' W' : '—';
-    if (key === 'hr') return Number.isFinite(stats.hr) ? Math.round(stats.hr) + ' bpm' : '—';
+    if (key === 'pace') return selectionPace(stats.pace);
+    if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) : '—';
+    if (key === 'power') return Number.isFinite(stats.power) ? String(Math.round(stats.power)) : '—';
+    if (key === 'hr') return Number.isFinite(stats.hr) ? String(Math.round(stats.hr)) : '—';
     if (key === 'vo2max') return Number.isFinite(stats.vo2max) ? stats.vo2max.toFixed(1) : '—';
-    if (key === 'elev') return Number.isFinite(stats.elev) ? Math.round(stats.elev) + ' m' : '—';
+    if (key === 'elev') return Number.isFinite(stats.elev) ? String(Math.round(stats.elev)) : '—';
     if (key === 'cadence') {
       if (!Number.isFinite(stats.cadence)) return '—';
-      return Math.round(stats.cadence) + (sport === 'run' ? ' spm' : (sport === 'bike' ? ' rpm' : ''));
+      return String(Math.round(stats.cadence));
     }
-    if (key === 'stride') return Number.isFinite(stats.stride) ? stats.stride.toFixed(2) + ' m' : '—';
+    if (key === 'stride') return Number.isFinite(stats.stride) ? stats.stride.toFixed(2) : '—';
     return '—';
   };
   const escapeStat = (value) => String(value)
@@ -1157,7 +1175,11 @@ export function focusPlotScript() {
     const hasDate = data.series.some((series) => series.date);
     statsHead.innerHTML = '<tr><th>Activity</th>'
       + (hasDate ? '<th class="date-cell">Date</th>' : '')
-      + statsColumns.map(([, label]) => '<th>' + escapeStat(label) + '</th>').join('')
+      + statsColumns.map(([, label, unit]) => (
+        '<th>' + escapeStat(label)
+        + (unit ? ' <span class="th-unit">[' + escapeStat(unit) + ']</span>' : '')
+        + '</th>'
+      )).join('')
       + '</tr>';
     statsBody.innerHTML = data.series.map((series) => {
       const stats = computeSelectionStats(series, start, end);

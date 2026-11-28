@@ -851,6 +851,7 @@ button {
 
 .stats-table thead th {
   text-align: left;
+  vertical-align: top;
   padding: 7px 12px 8px;
   border-bottom: 1px solid var(--border);
   color: #9aa6b4;
@@ -2679,8 +2680,8 @@ body.is-settings-open {
         <section id="vo2max-trend-stage" class="card chart-card trend-card" hidden>
           <div class="card-head trend-head">
             <div>
-              <h2>VO2max trend</h2>
-              <p class="muted small">One dot per run matching the table filters,
+              <h2>Running VO2max trend</h2>
+              <p class="muted small">One dot per running activity matching the table filters,
                 with the 30-day duration-weighted average.</p>
               <p class="controls-hint">Drag to zoom · scroll to zoom · double-click to reset.</p>
             </div>
@@ -3978,8 +3979,12 @@ function computeStats(samples, { session = null, range = null } = {}) {
   const maxHr = max(hrValues);
 
   const powerValues = finiteValues(points, 'power', { allowZero: true });
-  const avgPower = mean(powerValues);
-  const maxPower = max(powerValues);
+  const avgPower = !range && Number.isFinite(session?.avgPower)
+    ? session.avgPower
+    : mean(powerValues);
+  const maxPower = !range && Number.isFinite(session?.maxPower)
+    ? session.maxPower
+    : max(powerValues);
   const np = powerValues.length >= 30 ? normalizedPower(points) : null;
 
   const cadenceValues = finiteValues(points, 'cad', { positive: true });
@@ -3987,7 +3992,13 @@ function computeStats(samples, { session = null, range = null } = {}) {
   const maxCadence = max(cadenceValues);
 
   const hasElevation = points.some((sample) => Number.isFinite(sample.alt));
-  const elevation = hasElevation ? elevationGainLoss(points) : null;
+  const elevationProfile = hasElevation ? elevationGainLoss(points) : null;
+  const elevationGain = !range && Number.isFinite(session?.ascent)
+    ? session.ascent
+    : (elevationProfile ? elevationProfile.gain : null);
+  const elevationLoss = !range && Number.isFinite(session?.descent)
+    ? session.descent
+    : (elevationProfile ? elevationProfile.loss : null);
 
   return {
     startTime: first.t,
@@ -4003,8 +4014,8 @@ function computeStats(samples, { session = null, range = null } = {}) {
     normalizedPower: np,
     avgCadence,
     maxCadence,
-    elevationGain: elevation ? elevation.gain : null,
-    elevationLoss: elevation ? elevation.loss : null,
+    elevationGain,
+    elevationLoss,
     calories: session && Number.isFinite(session.calories) ? session.calories : null,
     sampleCount: points.length,
   };
@@ -4098,6 +4109,7 @@ const SPORT_LABELS = {
   e_biking: 'E-biking',
   cross_country_skiing: 'XC skiing',
   alpine_skiing: 'Alpine skiing',
+  multisport: 'Multisport',
   generic: 'Activity',
 };
 
@@ -4279,6 +4291,66 @@ function pickSession(parsed, samples) {
 }
 
 /**
+ * Split a normalized multisport activity into one segment per FIT session.
+ * Samples and laps keep their race-global timestamps; each segment keeps its
+ * own session totals and its own laps for future lap-by-lap comparison.
+ */
+function buildActivitySegments(activity) {
+  const sessions = (activity?.sessions || [])
+    .filter((session) => session && Number.isFinite(session.startTime))
+    .sort((a, b) => a.startTime - b.startTime);
+  if (sessions.length < 2) return [];
+  const samples = activity?.samples || [];
+  const laps = activity?.laps || [];
+  const lastSample = samples[samples.length - 1];
+  const segments = [];
+  for (const [index, session] of sessions.entries()) {
+    const startTime = session.startTime;
+    const elapsed = Number.isFinite(session.elapsed) ? session.elapsed : null;
+    const timer = Number.isFinite(session.timer) && session.timer > 0
+      ? session.timer : elapsed;
+    const nextStart = sessions[index + 1]?.startTime;
+    const fallbackEnd = Number.isFinite(nextStart) ? nextStart : lastSample?.t;
+    const endTime = Number.isFinite(elapsed) && elapsed > 0
+      ? startTime + elapsed * 1000
+      : fallbackEnd;
+    if (!Number.isFinite(endTime) || endTime <= startTime) continue;
+    const isLast = index === sessions.length - 1;
+    const segmentSamples = samples.filter((sample) => (
+      sample.t >= startTime && (isLast ? sample.t <= endTime : sample.t < endTime)
+    ));
+    const segmentLaps = laps.filter((lap) => (
+      Number.isFinite(lap.startTime)
+      && lap.startTime >= startTime
+      && (isLast ? lap.startTime <= endTime : lap.startTime < endTime)
+    ));
+    const sport = normalizeSport(session.sport);
+    const stats = computeStats(segmentSamples, { session });
+    segments.push({
+      session: { ...session },
+      sport,
+      sportLabel: sportLabel(sport),
+      subSport: session.subSport ?? null,
+      isTransition: Number(session.sport) === 3 || sport === 'transition',
+      startTime,
+      endTime,
+      timer: timer ?? stats?.duration ?? null,
+      distance: Number.isFinite(session.distance)
+        ? session.distance
+        : (stats?.distance ?? null),
+      stats,
+      samples: segmentSamples,
+      laps: segmentLaps,
+    });
+  }
+  return segments.filter((segment) => (
+    segment.samples.length >= 2
+    || segment.laps.length > 0
+    || (Number.isFinite(segment.timer) && segment.timer > 0)
+  ));
+}
+
+/**
  * @param {Object} parsed raw record from parse.js or demo.js
  * @param {{sourceName?: string, sourceKey?: string, name?: string}} options
  */
@@ -4325,7 +4397,7 @@ function normalizeActivity(parsed, options = {}) {
   sanitize(samples);
 
   const session = pickSession(parsed, samples);
-  const sport = normalizeSport(parsed.sport ?? session?.sport ?? options.sport ?? null);
+  const pickedSport = normalizeSport(parsed.sport ?? session?.sport ?? options.sport ?? null);
   const stats = computeStats(samples, { session });
   const name = cleanActivityName(
     options.name
@@ -4334,18 +4406,19 @@ function normalizeActivity(parsed, options = {}) {
       || 'Activity',
   ) || 'Activity';
 
-  return {
+  const activity = {
     id: makeId(),
     sourceKey: options.sourceKey || null,
     sourceName: basename(sourceName),
     archiveName: parsed.archiveName || null,
     fileId: parsed.fileId || null,
     name,
-    sport,
-    sportLabel: sportLabel(sport),
+    sport: pickedSport,
+    sportLabel: sportLabel(pickedSport),
     date: new Date(startTime).toISOString(),
     samples,
     laps: parsed.laps || [],
+    sessions: (parsed.sessions || []).map((entry) => ({ ...entry })),
     session: session ? { ...session } : null,
     poolLength: session?.poolLength ?? null,
     stats,
@@ -4361,9 +4434,57 @@ function normalizeActivity(parsed, options = {}) {
     },
     warnings: parsed.warnings || [],
   };
+  activity.segments = buildActivitySegments(activity);
+  const powerSegment = activity.segments.find((segment) => (
+    segment.sport === 'cycling' && Number.isFinite(segment.session?.avgPower)
+  ));
+  if (powerSegment && activity.stats) {
+    activity.stats.avgPower = powerSegment.session.avgPower;
+    if (Number.isFinite(powerSegment.session.maxPower)) {
+      activity.stats.maxPower = powerSegment.session.maxPower;
+    }
+    if (Number.isFinite(powerSegment.stats?.normalizedPower)) {
+      activity.stats.normalizedPower = powerSegment.stats.normalizedPower;
+    }
+  }
+  const sessionAscent = activity.segments
+    .map((segment) => segment.session?.ascent)
+    .filter(Number.isFinite);
+  const sessionDescent = activity.segments
+    .map((segment) => segment.session?.descent)
+    .filter(Number.isFinite);
+  if (activity.stats) {
+    if (sessionAscent.length) {
+      activity.stats.elevationGain = sessionAscent
+        .reduce((total, value) => total + value, 0);
+    }
+    if (sessionDescent.length) {
+      activity.stats.elevationLoss = sessionDescent
+        .reduce((total, value) => total + value, 0);
+    }
+  }
+  const sessionCalories = activity.segments.reduce((total, segment) => (
+    Number.isFinite(segment.session?.calories)
+      ? total + segment.session.calories
+      : total
+  ), 0);
+  if (sessionCalories > 0 && activity.stats) {
+    activity.stats.calories = sessionCalories;
+  }
+  const raceSports = new Set(
+    activity.segments
+      .filter((segment) => !segment.isTransition)
+      .map((segment) => segment.sport)
+      .filter(Boolean),
+  );
+  if (raceSports.size > 1) {
+    activity.sport = 'multisport';
+    activity.sportLabel = sportLabel('multisport');
+  }
+  return activity;
 }
 
-return { haversine, normalizeSport, sportLabel, isRunLike, cleanActivityName, normalizeActivity };
+return { haversine, normalizeSport, sportLabel, isRunLike, cleanActivityName, buildActivitySegments, normalizeActivity };
 })();
 const __mod_js_metadata_js = (() => {
 // Read the sync CLI's index.json so loaded folders show Garmin activity names.
@@ -5914,6 +6035,41 @@ function fmtDistance(meters) {
   return `${km.toFixed(2)} km`;
 }
 
+/** Distance in km without the unit, for table cells. */
+function fmtDistanceValue(meters) {
+  if (!Number.isFinite(meters)) return '—';
+  const km = meters / 1000;
+  if (km >= 100) return km.toFixed(0);
+  if (km >= 10) return km.toFixed(1);
+  return km.toFixed(2);
+}
+
+/** Pace in m:ss without the /km suffix, for table cells. */
+function fmtPaceValue(metersPerSecond) {
+  if (!Number.isFinite(metersPerSecond) || metersPerSecond <= 0.1) return '—';
+  let seconds = Math.round(1000 / metersPerSecond);
+  const minutes = Math.floor(seconds / 60);
+  seconds %= 60;
+  return `${minutes}:${pad(seconds)}`;
+}
+
+/** Speed in km/h without the unit, for table cells. */
+function fmtSpeedValue(metersPerSecond) {
+  return Number.isFinite(metersPerSecond) ? (metersPerSecond * 3.6).toFixed(1) : '—';
+}
+
+function fmtHrValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
+function fmtPowerValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
+function fmtElevationValue(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '—';
+}
+
 function fmtDistanceShort(meters) {
   if (!Number.isFinite(meters)) return '—';
   return `${(meters / 1000).toFixed(meters / 1000 >= 10 ? 1 : 2)} km`;
@@ -5957,12 +6113,13 @@ function fmtCadence(value) {
 }
 
 /**
- * Garmin records running cadence as cycles per minute for one leg; display it
- * as total steps per minute. Cycling cadence stays in rpm.
+ * Garmin records running cadence as cycles per minute for one leg and swim
+ * cadence the same way for one arm; display both as total steps/strokes per
+ * minute. Cycling cadence stays in rpm.
  */
 function displayCadence(value, sport) {
   if (!Number.isFinite(value)) return value;
-  return isRunLike(sport) ? value * 2 : value;
+  return isRunLike(sport) || sport === 'swimming' ? value * 2 : value;
 }
 
 function fmtElevation(value) {
@@ -6037,7 +6194,7 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-return { fmtDuration, fmtDurationLong, fmtDistance, fmtDistanceShort, fmtSpeed, fmtPace, fmtPaceOrSpeed, fmtSwimPace, fmtHr, fmtPower, fmtCadence, displayCadence, fmtElevation, fmtTemperature, fmtCalories, fmtNumber, fmtDate, fmtDateShort, fmtDelta, fmtTimeTick, fmtDistanceTick, escapeHtml };
+return { fmtDuration, fmtDurationLong, fmtDistance, fmtDistanceValue, fmtPaceValue, fmtSpeedValue, fmtHrValue, fmtPowerValue, fmtElevationValue, fmtDistanceShort, fmtSpeed, fmtPace, fmtPaceOrSpeed, fmtSwimPace, fmtHr, fmtPower, fmtCadence, displayCadence, fmtElevation, fmtTemperature, fmtCalories, fmtNumber, fmtDate, fmtDateShort, fmtDelta, fmtTimeTick, fmtDistanceTick, escapeHtml };
 })();
 const __mod_js_plot_axis_js = (() => {
 const DEFAULT_HR_MIN = 80;
@@ -6398,7 +6555,7 @@ class OverlayChart {
 
   _syncCadenceMode(visible) {
     const units = new Set(visible.map((activity) => (
-      isRunLike(activity.sport) ? 'spm' : 'rpm'
+      isRunLike(activity.sport) || activity.sport === 'swimming' ? 'spm' : 'rpm'
     )));
     const unit = units.size === 0
       ? 'rpm'
@@ -7325,6 +7482,7 @@ const SWIM_INTERVAL_ORDER = [
 ];
 
 function isSwimActivity(activity) {
+  if (activity?.sport === 'multisport') return false;
   return activity?.sport === 'swimming'
     || (activity?.laps || []).some((lap) => Number.isFinite(lap.swimStroke));
 }
@@ -7424,7 +7582,7 @@ function buildSwimSummary(activity) {
     ? distanceLaps.reduce((total, lap) => total + lap.distance, 0)
     : null;
   const session = activity?.session || {};
-  const isOpenWater = session.subSport === 18;
+  const isOpenWater = Number(session.subSport) === 18 || Number(activity?.subSport) === 18;
   const distance = isOpenWater
     ? (recordedDistance ?? lapDistance)
     : ((Number.isFinite(activity?.poolLength) || poolLaps)
@@ -7484,7 +7642,7 @@ function buildSwimSummary(activity) {
     avgPace,
     avgCadence,
     avgStrokePerLength,
-    swolf,
+    swolf: isOpenWater ? null : swolf,
     isOpenWater,
   };
 }
@@ -7941,23 +8099,26 @@ function buildFocusPlots({
   const hasDistance = maxDistance > 0;
 
   const figures = availableMetrics.map((metric) => {
+    const timeKey = metric.xTime || 'elapsed';
+    const distKey = metric.xDist || 'dist';
+    const localX = timeKey !== 'elapsed' || distKey !== 'dist';
     const pointsBySeries = validSeries.map((item) => {
       const raw = [];
       for (const sample of item.samples) {
         const value = metric.value(sample);
-        if (Number.isFinite(value)) {
-          let distance = null;
-          if (item.hasSampleDistance && Number.isFinite(sample.dist)) {
-            distance = sample.dist;
-          } else if (item.profile.length) {
-            distance = distanceFromProfile(item.profile, sample.elapsed);
-          }
-          raw.push({
-            t: sample.elapsed,
-            v: value,
-            d: distance,
-          });
+        const xTime = sample[timeKey];
+        if (!Number.isFinite(value) || !Number.isFinite(xTime)) continue;
+        let distance = null;
+        if (Number.isFinite(sample[distKey])) {
+          distance = sample[distKey];
+        } else if (!localX && !item.hasSampleDistance && item.profile.length) {
+          distance = distanceFromProfile(item.profile, sample.elapsed);
         }
+        raw.push({
+          t: xTime,
+          v: value,
+          d: distance,
+        });
       }
       let points = raw;
       if (points.length > MAX_POINTS) {
@@ -7966,6 +8127,19 @@ function buildFocusPlots({
       }
       return { item, raw, points };
     });
+
+    let figureMaxTime = 1;
+    let figureMaxDistance = 0;
+    for (const entry of pointsBySeries) {
+      for (const point of entry.raw) {
+        if (Number.isFinite(point.t)) figureMaxTime = Math.max(figureMaxTime, point.t);
+        if (Number.isFinite(point.d)) figureMaxDistance = Math.max(figureMaxDistance, point.d);
+      }
+    }
+    if (!localX) {
+      figureMaxTime = maxTime;
+      figureMaxDistance = maxDistance;
+    }
 
     let min = Infinity;
     let max = -Infinity;
@@ -7998,7 +8172,7 @@ function buildFocusPlots({
 
     const xFor = (seconds) => (
       PAD.left
-      + (Math.max(0, Math.min(maxTime, seconds)) / maxTime) * PLOT_WIDTH
+      + (Math.max(0, Math.min(figureMaxTime, seconds)) / figureMaxTime) * PLOT_WIDTH
     );
     const yFor = (value) => (
       PAD.top
@@ -8068,7 +8242,7 @@ function buildFocusPlots({
       const anchor = fraction === 0 ? 'start' : (fraction === 1 ? 'end' : 'middle');
       return `<text class="plot-axis" x="${x.toFixed(1)}"`
         + ` y="${PAD.top + PLOT_HEIGHT + 16}"`
-        + ` text-anchor="${anchor}">${escapeHtml(clockLabel(maxTime * fraction))}</text>`;
+        + ` text-anchor="${anchor}">${escapeHtml(clockLabel(figureMaxTime * fraction))}</text>`;
     }).join('');
 
     const plotFormat = metric.plotFormat || 'integer';
@@ -8077,8 +8251,8 @@ function buildFocusPlots({
     const maxPlaceholder = plotFormat === 'pace' ? 'm:ss' : 'max';
     const payload = {
       key: metric.key,
-      maxTime,
-      maxDistance,
+      maxTime: figureMaxTime,
+      maxDistance: figureMaxDistance,
       invert: Boolean(metric.invert),
       format: plotFormat,
       unit: metric.unit || '',
@@ -8276,7 +8450,9 @@ function focusPlotCss(colors) {
   text-align:left; }
 .selection-table .date-cell { text-align:left; color:${colors.muted}; }
 .selection-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.selection-table .th-unit { display:block; margin-top:2px; color:${colors.muted};
+  font-size:9px; font-weight:400; text-transform:none; letter-spacing:0; }
 .selection-table .row-name { display:inline-flex; align-items:center; gap:5px; }
 .selection-table .row-name i { width:9px; height:9px; border-radius:50%; }
 .plot-tooltip { position:absolute; z-index:5; min-width:150px; max-width:280px;
@@ -8775,29 +8951,29 @@ function focusPlotScript() {
   }
 
   const statsColumns = sport === 'run' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['vo2max', 'VO2max'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'], ['stride', 'Stride'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['pace', 'Pace', '/km'],
+    ['vo2max', 'VO2max', 'mL/kg/min'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'spm'], ['stride', 'Stride', 'm'],
   ] : sport === 'bike' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
-    ['power', 'Avg power'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['speed', 'Speed', 'km/h'],
+    ['power', 'Avg power', 'W'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'rpm'],
   ] : sport === 'swim' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['pace', 'Pace'],
-    ['hr', 'Avg HR'], ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['pace', 'Pace', '/100 m'],
+    ['hr', 'Avg HR', 'bpm'], ['cadence', 'Cadence', 'spm'],
   ] : sport === 'activity' ? [
-    ['distance', 'Distance'], ['time', 'Time'], ['speed', 'Speed'],
-    ['pace', 'Pace'], ['hr', 'Avg HR'], ['elev', 'Elev. gain'],
-    ['cadence', 'Cadence'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['speed', 'Speed', 'km/h'],
+    ['pace', 'Pace', '/km'], ['hr', 'Avg HR', 'bpm'], ['elev', 'Elev. gain', 'm'],
+    ['cadence', 'Cadence', 'rpm / spm'],
   ] : [
-    ['distance', 'Distance'], ['time', 'Time'], ['hr', 'Avg HR'],
+    ['distance', 'Distance', 'km'], ['time', 'Time', ''], ['hr', 'Avg HR', 'bpm'],
   ];
   const selectionDistance = (meters) => {
     if (!Number.isFinite(meters)) return '—';
     const km = meters / 1000;
-    if (km >= 100) return km.toFixed(0) + ' km';
-    if (km >= 10) return km.toFixed(1) + ' km';
-    return km.toFixed(2) + ' km';
+    if (km >= 100) return km.toFixed(0);
+    if (km >= 10) return km.toFixed(1);
+    return km.toFixed(2);
   };
   const selectionPace = (secondsPerUnit) => {
     if (!Number.isFinite(secondsPerUnit) || secondsPerUnit <= 0) return '—';
@@ -8872,10 +9048,10 @@ function focusPlotScript() {
     }
     const speed = time > 0 && distance > 0 ? distance / time : null;
     const cadence = cadenceWeight > 0 ? cadenceSum / cadenceWeight : null;
-    const runCadence = cadence === null ? null
-      : (sport === 'run' ? cadence * 2 : cadence);
-    const stride = sport === 'run' && runCadence > 0 && time > 0
-      ? distance / (runCadence * (time / 60)) : null;
+    const displayedCadence = cadence === null ? null
+      : (sport === 'run' || sport === 'swim' ? cadence * 2 : cadence);
+    const stride = sport === 'run' && displayedCadence > 0 && time > 0
+      ? distance / (displayedCadence * (time / 60)) : null;
     const hr = hrWeight > 0 ? hrSum / hrWeight : null;
     return {
       distance,
@@ -8884,7 +9060,7 @@ function focusPlotScript() {
       pace: speed > 0 ? (sport === 'swim' ? 100 / speed : 1000 / speed) : null,
       hr,
       power: powerWeight > 0 ? powerSum / powerWeight : null,
-      cadence: runCadence,
+      cadence: displayedCadence,
       elev: elevationSeen ? elevation : null,
       stride,
       vo2max: sport === 'run'
@@ -8903,17 +9079,17 @@ function focusPlotScript() {
     if (!stats) return '—';
     if (key === 'distance') return selectionDistance(stats.distance);
     if (key === 'time') return stats.time > 0 ? clock(stats.time) : '—';
-    if (key === 'pace') return selectionPace(stats.pace) + (sport === 'swim' ? ' /100 m' : ' /km');
-    if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) + ' km/h' : '—';
-    if (key === 'power') return Number.isFinite(stats.power) ? Math.round(stats.power) + ' W' : '—';
-    if (key === 'hr') return Number.isFinite(stats.hr) ? Math.round(stats.hr) + ' bpm' : '—';
+    if (key === 'pace') return selectionPace(stats.pace);
+    if (key === 'speed') return Number.isFinite(stats.speed) ? (stats.speed * 3.6).toFixed(1) : '—';
+    if (key === 'power') return Number.isFinite(stats.power) ? String(Math.round(stats.power)) : '—';
+    if (key === 'hr') return Number.isFinite(stats.hr) ? String(Math.round(stats.hr)) : '—';
     if (key === 'vo2max') return Number.isFinite(stats.vo2max) ? stats.vo2max.toFixed(1) : '—';
-    if (key === 'elev') return Number.isFinite(stats.elev) ? Math.round(stats.elev) + ' m' : '—';
+    if (key === 'elev') return Number.isFinite(stats.elev) ? String(Math.round(stats.elev)) : '—';
     if (key === 'cadence') {
       if (!Number.isFinite(stats.cadence)) return '—';
-      return Math.round(stats.cadence) + (sport === 'run' ? ' spm' : (sport === 'bike' ? ' rpm' : ''));
+      return String(Math.round(stats.cadence));
     }
-    if (key === 'stride') return Number.isFinite(stats.stride) ? stats.stride.toFixed(2) + ' m' : '—';
+    if (key === 'stride') return Number.isFinite(stats.stride) ? stats.stride.toFixed(2) : '—';
     return '—';
   };
   const escapeStat = (value) => String(value)
@@ -8925,7 +9101,11 @@ function focusPlotScript() {
     const hasDate = data.series.some((series) => series.date);
     statsHead.innerHTML = '<tr><th>Activity</th>'
       + (hasDate ? '<th class="date-cell">Date</th>' : '')
-      + statsColumns.map(([, label]) => '<th>' + escapeStat(label) + '</th>').join('')
+      + statsColumns.map(([, label, unit]) => (
+        '<th>' + escapeStat(label)
+        + (unit ? ' <span class="th-unit">[' + escapeStat(unit) + ']</span>' : '')
+        + '</th>'
+      )).join('')
       + '</tr>';
     statsBody.innerHTML = data.series.map((series) => {
       const stats = computeSelectionStats(series, start, end);
@@ -9249,7 +9429,7 @@ const { activityDuration, buildRunLaps, buildRunRoute, RUN_INTERVAL_LABELS, RUN_
 const { effectiveVo2max } = __mod_js_vo2max_js;
 const { maxHrAt } = __mod_js_athlete_profile_js;
 const { deviceLabel } = __mod_js_device_js;
-const { displayCadence, escapeHtml, fmtDate, fmtDistance, fmtDuration, fmtElevation, fmtPaceOrSpeed } = __mod_js_format_js;
+const { displayCadence, escapeHtml, fmtDate, fmtDistance, fmtDistanceValue, fmtDuration, fmtElevation, fmtPaceOrSpeed, fmtPaceValue } = __mod_js_format_js;
 const { buildFocusPlots, focusPlotCss, focusPlotScript, intervalsWithTimes, numberLabel, paceLabel } = __mod_js_focusplots_js;
 const { DEFAULT_CADENCE_MIN, DEFAULT_HR_MIN, DEFAULT_PACE_MAX } = __mod_js_plot_axis_js;
 const { buildRunWorkoutLaps } = __mod_js_workout_intervals_js;
@@ -9358,8 +9538,8 @@ function buildRunCompareHtml(activities, {
 
   const fmtIntervalLength = (meters) => {
     if (!Number.isFinite(meters) || meters <= 0) return '—';
-    if (meters < 1000) return `${Math.round(meters)} m`;
-    return `${(meters / 1000).toFixed(2)} km`;
+    const km = meters / 1000;
+    return km >= 10 ? km.toFixed(1) : km.toFixed(2);
   };
   const allLaps = runs.flatMap((run) => run.laps.laps);
   const intervalCounts = new Map(RUN_INTERVAL_ORDER.map((type) => [type, 0]));
@@ -9378,7 +9558,7 @@ function buildRunCompareHtml(activities, {
     </label>`;
     }).join('');
   const fmtStride = (value) => (
-    Number.isFinite(value) ? `${value.toFixed(2)} m` : '—'
+    Number.isFinite(value) ? value.toFixed(2) : '—'
   );
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
   const hasStride = runs.some((run) => run.laps.laps.some(
@@ -9428,7 +9608,7 @@ function buildRunCompareHtml(activities, {
     }
     const timer = Number.isFinite(lap.timer) ? fmtDuration(lap.timer) : '—';
     const pace = lap.distance > 0 && lap.timer > 0
-      ? fmtPaceOrSpeed(lap.distance / lap.timer, 'running')
+      ? fmtPaceValue(lap.distance / lap.timer)
       : '—';
     const vo2max = Number.isFinite(lap.vo2max) ? lap.vo2max.toFixed(1) : '—';
     const hr = Number.isFinite(lap.avgHr) ? Math.round(lap.avgHr) : '—';
@@ -9465,7 +9645,7 @@ function buildRunCompareHtml(activities, {
         <td class="activity-cell"><span class="dot" style="background:${run.color}"></span>${escapeHtml(run.activity.name)}</td>
         <td class="date-cell">${escapeHtml(fmtDate(run.activity.date))}</td>
         <td data-col="cum">${Number.isFinite(cumulative)
-          ? escapeHtml(fmtDistance(cumulative)) : '—'}</td>
+          ? escapeHtml(fmtDistanceValue(cumulative)) : '—'}</td>
         ${lapCells(lap, runIndex, run.maxHr)}
       </tr>`;
     }).join('');
@@ -9531,7 +9711,7 @@ function buildRunCompareHtml(activities, {
     const summary = summarizeRun(run);
     return `<td data-col="dist" data-sum-run="${runIndex}" data-sum-metric="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
       <td data-col="time" data-sum-run="${runIndex}" data-sum-metric="time">${escapeHtml(fmtDuration(summary.timer))}</td>
-      <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceOrSpeed(summary.pace, 'running'))}</td>
+      <td data-col="pace" data-sum-run="${runIndex}" data-sum-metric="pace">${escapeHtml(fmtPaceValue(summary.pace))}</td>
       <td data-col="vo2max" data-sum-run="${runIndex}" data-sum-metric="vo2max">${Number.isFinite(summary.vo2max)
         ? summary.vo2max.toFixed(1) : '—'}</td>
       <td data-col="hr" data-sum-run="${runIndex}" data-sum-metric="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
@@ -9545,18 +9725,19 @@ function buildRunCompareHtml(activities, {
     ${summaryCellsForRun(run, runIndex)}
   </tr>`).join('');
   const summaryHeaders = '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
-    + '<th data-col="dist">Distance</th>'
-    + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
-    + '<th data-col="vo2max">VO2max</th>'
-    + '<th data-col="hr">HR</th><th data-col="cadence">Cadence</th>'
-    + (hasStride ? '<th data-col="stride">Stride</th>' : '');
-  const lapHeaders = '<th data-col="cum">Cum. dist</th>'
-    + '<th data-col="type">Type</th><th data-col="dist">Length</th>'
-    + '<th data-col="time">Time</th><th data-col="pace">Pace</th>'
-    + '<th data-col="vo2max">VO2max</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence" title="steps per minute">Cadence</th>'
-    + (hasStride ? '<th data-col="stride" title="metres per step">Stride</th>' : '');
+    + '<th data-col="dist">Distance <span class="th-unit">[km]</span></th>'
+    + '<th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th>'
+    + '<th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>'
+    + (hasStride ? '<th data-col="stride">Stride <span class="th-unit">[m]</span></th>' : '');
+  const lapHeaders = '<th data-col="cum">Cum. dist <span class="th-unit">[km]</span></th>'
+    + '<th data-col="type">Type</th><th data-col="dist">Length <span class="th-unit">[km]</span></th>'
+    + '<th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th>'
+    + '<th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence" title="steps per minute">Cadence <span class="th-unit">[spm]</span></th>'
+    + (hasStride ? '<th data-col="stride" title="metres per step">Stride <span class="th-unit">[m]</span></th>' : '');
   const athleteCards = runs.map((run) => {
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === run.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
@@ -9859,7 +10040,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   text-align:right; white-space:nowrap; }
 .lap-table th:first-child, .lap-table td:first-child { text-align:left; }
 .lap-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
 .lap-table .lap-num { font-weight:600; vertical-align:middle; }
 .lap-table thead th:first-child,
 .lap-table td.lap-num,
@@ -9891,7 +10072,11 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   border-bottom:1px solid ${colors.border}; text-align:right; white-space:nowrap; }
 .summary-table th:first-child, .summary-table td:first-child { text-align:left; }
 .summary-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.summary-table .th-unit, .lap-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .lap-table .summary-row td, .lap-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
@@ -10000,9 +10185,8 @@ ${mapScript}
   const pad2 = (value) => String(Math.floor(Math.abs(value))).padStart(2, '0');
   const fmtDistance = (meters) => {
     if (!Number.isFinite(meters) || meters <= 0) return '—';
-    return meters < 1000
-      ? Math.round(meters) + ' m'
-      : (meters / 1000).toFixed(2) + ' km';
+    const km = meters / 1000;
+    return km >= 10 ? km.toFixed(1) : km.toFixed(2);
   };
   const fmtDuration = (seconds) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return '—';
@@ -10019,7 +10203,7 @@ ${mapScript}
     const total = Math.round(secondsPerKm);
     const minutes = Math.floor(total / 60);
     const secs = total % 60;
-    return minutes + ':' + pad2(secs) + ' /km';
+    return minutes + ':' + pad2(secs);
   };
   const num = (value) => (value === '' || value === undefined ? NaN : Number(value));
   const vo2maxSettings = ${JSON.stringify(vo2maxSettings || {})};
@@ -10117,7 +10301,7 @@ ${mapScript}
       setSummary(run, 'cadence', cadenceWeight > 0
         ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
       setSummary(run, 'stride', strideDistance > 0
-        ? (strideSum / strideDistance).toFixed(2) + ' m' : '—');
+        ? (strideSum / strideDistance).toFixed(2) : '—');
     }
   };
 
@@ -10188,6 +10372,8 @@ function buildSwimMap({
   mapId = 'swim-map',
   subtitle = 'Real elapsed time; the longest open-water swim sets the slider. A shorter swim stays at its finish.',
   longestLabel = 'longest swim',
+  playback = true,
+  title = 'Route playback',
 } = {}) {
   const items = [];
   for (const [index, swim] of swims.entries()) {
@@ -10215,18 +10401,26 @@ function buildSwimMap({
       ${item.label} · ${escapeHtml(item.name)}
       <b id="readout-${item.key}">0:00</b></span>`
   )).join('');
-
-  const section = `<section class="panel">
-    <h2>Route playback</h2>
-    <p class="sub">${escapeHtml(subtitle)}</p>
-    <div id="${escapeHtml(mapId)}" class="swim-map"></div>
-    <div class="swim-playback">
+  const legendItems = [...new Map(items.map((item) => [
+    `${item.color}:${item.name}`,
+    item,
+  ])).values()];
+  const legend = legendItems.map((item) => (
+    `<span><i class="swim-map-dot" style="background:${item.color}"></i>${escapeHtml(item.name)}</span>`
+  )).join('');
+  const playbackSection = `<div class="swim-playback">
       <div class="swim-playback-head"><strong id="playback-time">0:00</strong>
         <span class="muted">${escapeHtml(longestLabel)} ${escapeHtml(fmtDuration(maxTime))}</span></div>
       <input id="time-slider" type="range" min="0" max="${sliderMax}"
         step="1" value="0" aria-label="Real elapsed time">
       <div class="swim-readouts">${readouts}</div>
-    </div>
+    </div>`;
+
+  const section = `<section class="panel">
+    <h2>${escapeHtml(title)}</h2>
+    <p class="sub">${escapeHtml(subtitle)}</p>
+    <div id="${escapeHtml(mapId)}" class="swim-map"></div>
+    ${playback ? playbackSection : `<div class="swim-readouts swim-legend">${legend}</div>`}
   </section>`;
 
   const tileUrl = dark
@@ -10245,9 +10439,10 @@ function buildSwimMap({
 <script>
 (() => {
   const data = ${JSON.stringify(data)};
+  const playback = ${JSON.stringify(playback)};
   const mapElement = document.getElementById(${JSON.stringify(mapId)});
-  const slider = document.getElementById('time-slider');
-  if (!mapElement || !slider) return;
+  const slider = playback ? document.getElementById('time-slider') : null;
+  if (!mapElement || (playback && !slider)) return;
   const clock = (seconds) => {
     const total = Math.max(0, Math.round(seconds));
     const hours = Math.floor(total / 3600);
@@ -10297,10 +10492,12 @@ function buildSwimMap({
     const allPoints = data.flatMap((item) => item.route)
       .map((point) => [point.lat, point.lon]);
     map.fitBounds(L.latLngBounds(allPoints), { padding: [24, 24] });
-    markers = data.map((item) => L.circleMarker(
-      [item.route[0].lat, item.route[0].lon],
-      { radius: 8, color: '#fff', weight: 2, fillColor: item.color, fillOpacity: 1 },
-    ).addTo(map));
+    if (playback) {
+      markers = data.map((item) => L.circleMarker(
+        [item.route[0].lat, item.route[0].lon],
+        { radius: 8, color: '#fff', weight: 2, fillColor: item.color, fillOpacity: 1 },
+      ).addTo(map));
+    }
   } else {
     mapElement.innerHTML =
       '<p class="map-error">Map unavailable: Leaflet/Esri basemap could not load (internet required).</p>';
@@ -10364,6 +10561,7 @@ function buildSwimMap({
   document.addEventListener('focus-selection', (event) => applySelection(event.detail));
 
   const update = () => {
+    if (!playback) return;
     const seconds = Number(slider.value);
     document.getElementById('playback-time').textContent = clock(seconds);
     data.forEach((item, index) => {
@@ -10377,8 +10575,10 @@ function buildSwimMap({
     });
     document.dispatchEvent(new CustomEvent('focus-playback', { detail: { seconds } }));
   };
-  slider.addEventListener('input', update);
-  update();
+  if (playback) {
+    slider.addEventListener('input', update);
+    update();
+  }
 })();
 <\/script>`;
 
@@ -10573,7 +10773,7 @@ const __mod_js_swimcompare_js = (() => {
 const { activityDuration, buildRunRoute } = __mod_js_run_js;
 const { buildSwimGroups, buildSwimIntervals, buildSwimSummary, SWIM_INTERVAL_LABELS, SWIM_INTERVAL_ORDER } = __mod_js_swim_js;
 const { deviceLabel } = __mod_js_device_js;
-const { escapeHtml, fmtDate, fmtDistance, fmtDuration, fmtHr, fmtSwimPace } = __mod_js_format_js;
+const { displayCadence, escapeHtml, fmtDate, fmtDistance, fmtDuration, fmtHr, fmtHrValue, fmtSwimPace } = __mod_js_format_js;
 const { buildFocusPlots, focusPlotCss, focusPlotScript, intervalsWithTimes, numberLabel, paceLabel } = __mod_js_focusplots_js;
 const { DEFAULT_HR_MIN, DEFAULT_PACE_MAX } = __mod_js_plot_axis_js;
 const { buildSwimMap } = __mod_js_swimmap_js;
@@ -10640,8 +10840,9 @@ function buildSwimFocusHtml(activities, {
   const strokeLabel = swims.flatMap((swim) => swim.groups)[0]?.strokeLabel
     || 'Swim';
   const allIntervals = swims.flatMap((swim) => swim.intervals);
+  const hasPoolSwim = swims.some((swim) => !swim.summary?.isOpenWater);
   const fmtMeters = (value) => (
-    Number.isFinite(value) ? `${Math.round(value)} m` : '—'
+    Number.isFinite(value) ? String(Math.round(value)) : '—'
   );
   const dataNumber = (value) => (Number.isFinite(value) ? value : '');
   const intervalCounts = new Map(SWIM_INTERVAL_ORDER.map((type) => [type, 0]));
@@ -10664,7 +10865,7 @@ function buildSwimFocusHtml(activities, {
     ['time', 'Time'],
     ['pace', 'Pace'],
     ['strokes', 'Strokes'],
-    ['swolf', 'SWOLF'],
+    ...(hasPoolSwim ? [['swolf', 'SWOLF']] : []),
     ['hr', 'HR'],
     ['cadence', 'Cadence'],
   ];
@@ -10694,7 +10895,8 @@ function buildSwimFocusHtml(activities, {
     </tr>`
   )).join('');
   const setHeaders = swims.map((swim) => (
-    `<th style="color:${swim.color}">${escapeHtml(swim.activity.name)}</th>`
+    `<th style="color:${swim.color}">${escapeHtml(swim.activity.name)}`
+    + ' <span class="th-unit">[/100 m]</span></th>'
   )).join('');
 
   const cards = swims.map((swim) => {
@@ -10717,7 +10919,7 @@ function buildSwimFocusHtml(activities, {
         <div><dt>Time</dt><dd>${escapeHtml(fmtDuration(stats.timer))}</dd></div>
         <div><dt>Avg interval pace</dt><dd>${escapeHtml(fmtSwimPace(stats.avgPace))}</dd></div>
         <div><dt>Strokes</dt><dd>${Number.isFinite(stats.totalStrokes) ? Math.round(stats.totalStrokes) : '—'}</dd></div>
-        <div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>
+        ${stats.isOpenWater ? '' : `<div><dt>SWOLF</dt><dd>${Number.isFinite(stats.swolf) ? Math.round(stats.swolf) : '—'}</dd></div>`}
         <div><dt>Strokes/length</dt><dd>${Number.isFinite(stats.avgStrokePerLength) ? stats.avgStrokePerLength.toFixed(1) : '—'}</dd></div>
         <div><dt>Device</dt><dd>${escapeHtml(deviceLabel(swim.activity.fileId))}</dd></div>
       </dl>
@@ -10725,22 +10927,23 @@ function buildSwimFocusHtml(activities, {
   }).join('');
 
   const maxIntervals = Math.max(0, ...swims.map((swim) => swim.intervals.length));
+  const swolfHeader = hasPoolSwim ? '<th data-col="swolf">SWOLF</th>' : '';
   const lapHeaders = '<th data-col="type">Type</th>'
-    + '<th data-col="dist">Dist</th>'
+    + '<th data-col="dist">Dist <span class="th-unit">[m]</span></th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th>'
     + '<th data-col="strokes">Strokes</th>'
-    + '<th data-col="swolf">SWOLF</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + swolfHeader
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>';
   const summaryHeaders = '<th>Activity</th><th class="date-cell">Date</th>'
-    + '<th data-col="dist">Distance</th>'
+    + '<th data-col="dist">Distance <span class="th-unit">[m]</span></th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="pace">Pace</th>'
+    + '<th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th>'
     + '<th data-col="strokes">Strokes</th>'
-    + '<th data-col="swolf">SWOLF</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + swolfHeader
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>';
   const lapRows = Array.from({ length: maxIntervals }, (_, index) => {
     const groupRows = [];
     swims.forEach((swim, swimIndex) => {
@@ -10758,12 +10961,13 @@ function buildSwimFocusHtml(activities, {
         ? `<span class="stroke">${escapeHtml(interval.strokeLabel)}</span>`
         : '';
       const distance = Number.isFinite(interval.distance) && interval.distance > 0
-        ? `${Math.round(interval.distance)} m` : '—';
+        ? String(Math.round(interval.distance)) : '—';
       const strokes = interval.type === 'rest'
         ? '—'
         : (Number.isFinite(interval.strokes) ? Math.round(interval.strokes).toLocaleString() : '—');
       return `<tr class="${classes}" data-interval-type="${interval.type}"
         data-sync-row="lap-${index}" data-swim="${swimIndex}"
+        data-open-water="${swim.summary?.isOpenWater ? 'true' : 'false'}"
         data-distance="${dataNumber(interval.distance)}" data-timer="${dataNumber(interval.timer)}"
         data-hr="${dataNumber(interval.avgHr)}" data-cadence="${dataNumber(interval.cadence)}"
         data-strokes="${dataNumber(interval.strokes)}"
@@ -10776,9 +10980,10 @@ function buildSwimFocusHtml(activities, {
         <td data-col="time">${escapeHtml(fmtDuration(interval.timer))}</td>
         <td data-col="pace">${escapeHtml(fmtSwimPace(interval.pace))}</td>
         <td data-col="strokes">${strokes}</td>
-        <td data-col="swolf">${Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—'}</td>
-        <td data-col="hr">${escapeHtml(fmtHr(interval.avgHr))}</td>
-        <td data-col="cadence">${Number.isFinite(interval.cadence) ? Math.round(interval.cadence) : '—'}</td>
+        ${hasPoolSwim ? `<td data-col="swolf">${swim.summary?.isOpenWater ? '—' : (Number.isFinite(interval.swolf) ? Math.round(interval.swolf) : '—')}</td>` : ''}
+        <td data-col="hr">${escapeHtml(fmtHrValue(interval.avgHr))}</td>
+        <td data-col="cadence">${Number.isFinite(interval.cadence)
+          ? Math.round(displayCadence(interval.cadence, 'swimming')) : '—'}</td>
       </tr>`;
     }).join('');
   }).join('');
@@ -10792,10 +10997,10 @@ function buildSwimFocusHtml(activities, {
       <td data-col="pace" data-sum-swim="${swimIndex}" data-sum-metric="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
       <td data-col="strokes" data-sum-swim="${swimIndex}" data-sum-metric="strokes">${Number.isFinite(summary.totalStrokes)
         ? Math.round(summary.totalStrokes) : '—'}</td>
-      <td data-col="swolf" data-sum-swim="${swimIndex}" data-sum-metric="swolf">${Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—'}</td>
-      <td data-col="hr" data-sum-swim="${swimIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(swim.activity.stats?.avgHr))}</td>
+      ${hasPoolSwim ? `<td data-col="swolf" data-sum-swim="${swimIndex}" data-sum-metric="swolf">${summary.isOpenWater ? '—' : (Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—')}</td>` : ''}
+      <td data-col="hr" data-sum-swim="${swimIndex}" data-sum-metric="hr">${escapeHtml(fmtHrValue(swim.activity.stats?.avgHr))}</td>
       <td data-col="cadence" data-sum-swim="${swimIndex}" data-sum-metric="cadence">${Number.isFinite(summary.avgCadence)
-        ? Math.round(summary.avgCadence) : '—'}</td>
+        ? Math.round(displayCadence(summary.avgCadence, 'swimming')) : '—'}</td>
     </tr>`;
   }).join('');
   const plotMetrics = [
@@ -10805,7 +11010,8 @@ function buildSwimFocusHtml(activities, {
     { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
       value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
     { key: 'cadence', label: 'Stroke rate', short: 'Cadence', unit: 'spm', plotFormat: 'integer',
-      value: (sample) => sample.cad, format: numberLabel, minZero: true },
+      value: (sample) => displayCadence(sample.cad, 'swimming'),
+      format: numberLabel, minZero: true },
   ];
   const plotSection = buildFocusPlots({
     series: swims.map((swim) => ({
@@ -10886,7 +11092,11 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .set-table th:first-child, .set-table td:first-child,
 .interval-table th:first-child, .interval-table td:first-child { text-align:left; }
 .set-table thead th, .interval-table thead th { color:${colors.muted}; font-size:9px;
-  text-transform:uppercase; letter-spacing:.05em; }
+  text-transform:uppercase; letter-spacing:.05em; vertical-align:top; }
+.set-table .th-unit, .interval-table .th-unit, .summary-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
 .set-cell { display:flex; flex-direction:column; gap:1px; }
 .set-cell strong { font-weight:650; }
 .set-cell span { color:${colors.muted}; font-size:10px; }
@@ -10979,7 +11189,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .summary-table .activity-cell { text-align:left; white-space:nowrap; }
 .summary-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
 .summary-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .selectable tbody tr { cursor:pointer; }
 .selectable tbody tr.is-selected td, .selectable tbody tr.is-selected th {
@@ -11000,7 +11210,7 @@ ${plotSection}
 <section class="panel">
   <h2>Set comparison · ${escapeHtml(strokeLabel)}</h2>
   ${distances.length ? `<div class="table-wrap"><table class="set-table selectable">
-    <thead><tr><th>Distance</th>${setHeaders}</tr></thead>
+    <thead><tr><th>Distance <span class="th-unit">[m]</span></th>${setHeaders}</tr></thead>
     <tbody>${setRows}</tbody></table></div>` : '<p class="muted">No grouped sets for this selection; individual intervals are below.</p>'}
 </section>
 <section class="panel">
@@ -11066,11 +11276,13 @@ ${plotSection}
       let swolfStrokes = 0;
       let swolfLengths = 0;
       let visible = 0;
+      let openWater = false;
       for (const row of document.querySelectorAll(
         '.interval-table tbody tr[data-swim="' + swim + '"]',
       )) {
         if (hidden.has(row.dataset.intervalType)) continue;
         visible += 1;
+        openWater = row.dataset.openWater === 'true';
         const lapDistance = num(row.dataset.distance);
         const lapTimer = num(row.dataset.timer);
         const hr = num(row.dataset.hr);
@@ -11106,15 +11318,17 @@ ${plotSection}
         }
         continue;
       }
-      set('dist', distance > 0 ? Math.round(distance) + ' m' : '—');
+      set('dist', distance > 0 ? String(Math.round(distance)) : '—');
       set('time', timer > 0 ? fmtDuration(timer) : '—');
       set('pace', distance > 0 && timer > 0 ? fmtPace((timer / distance) * 100) : '—');
       set('strokes', strokes > 0 ? String(Math.round(strokes)) : '—');
-      set('swolf', swolfLengths > 0
-        ? String(Math.round((swolfTimer + swolfStrokes) / swolfLengths)) : '—');
+      set('swolf', openWater
+        ? '—'
+        : (swolfLengths > 0
+          ? String(Math.round((swolfTimer + swolfStrokes) / swolfLengths)) : '—'));
       set('hr', hrWeight > 0 ? String(Math.round(hrSum / hrWeight)) : '—');
       set('cadence', cadenceWeight > 0
-        ? String(Math.round(cadenceSum / cadenceWeight)) : '—');
+        ? String(Math.round((cadenceSum / cadenceWeight) * 2)) : '—');
     }
   };
 
@@ -11566,7 +11780,7 @@ const __mod_js_bikecompare_js = (() => {
 const { activityDuration, buildRunRoute } = __mod_js_run_js;
 const { buildBikeIntervalData } = __mod_js_bike_js;
 const { deviceLabel } = __mod_js_device_js;
-const { escapeHtml, fmtCadence, fmtDate, fmtDistance, fmtDuration, fmtElevation, fmtHr, fmtPower, fmtSpeed } = __mod_js_format_js;
+const { escapeHtml, fmtCadence, fmtDate, fmtDistance, fmtDistanceValue, fmtDuration, fmtElevation, fmtHr, fmtHrValue, fmtPower, fmtPowerValue, fmtSpeed, fmtSpeedValue } = __mod_js_format_js;
 const { buildFocusPlots, decimalLabel, focusPlotCss, focusPlotScript, intervalsWithTimes, numberLabel } = __mod_js_focusplots_js;
 const { DEFAULT_HR_MIN } = __mod_js_plot_axis_js;
 // Self-contained bike focus window for 2–4 rides.
@@ -11674,20 +11888,20 @@ function buildBikeCompareHtml(activities, {
     </label>`;
   }).join('');
 
-  const lapHeaders = '<th data-col="cum">Cum. dist</th>'
+  const lapHeaders = '<th data-col="cum">Cum. dist <span class="th-unit">[km]</span></th>'
     + '<th data-col="type">Type</th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="speed">Speed</th>'
-    + '<th data-col="power">Power</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + '<th data-col="speed">Speed <span class="th-unit">[km/h]</span></th>'
+    + '<th data-col="power">Power <span class="th-unit">[W]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[rpm]</span></th>';
   const summaryHeaders = '<th>Activity</th><th class="date-cell">Date</th>'
-    + '<th data-col="cum">Distance</th>'
+    + '<th data-col="cum">Distance <span class="th-unit">[km]</span></th>'
     + '<th data-col="time">Time</th>'
-    + '<th data-col="speed">Speed</th>'
-    + '<th data-col="power">Power</th>'
-    + '<th data-col="hr">HR</th>'
-    + '<th data-col="cadence">Cadence</th>';
+    + '<th data-col="speed">Speed <span class="th-unit">[km/h]</span></th>'
+    + '<th data-col="power">Power <span class="th-unit">[W]</span></th>'
+    + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+    + '<th data-col="cadence">Cadence <span class="th-unit">[rpm]</span></th>';
   const lapRows = Array.from({ length: maxIntervals }, (_, index) => {
     const groupRows = [];
     bikes.forEach((bike, bikeIndex) => {
@@ -11708,7 +11922,7 @@ function buildBikeCompareHtml(activities, {
         ${rowIndex === 0 ? `<td class="lap-num" rowspan="${groupRows.length}">${index + 1}</td>` : ''}
         <td class="activity-cell"><span class="dot" style="background:${bike.color}"></span>${escapeHtml(bike.activity.name)}</td>
         <td class="date-cell">${escapeHtml(fmtDate(bike.activity.date))}</td>
-        <td data-col="cum">${escapeHtml(fmtDistance(cumulative))}</td>
+        <td data-col="cum">${escapeHtml(fmtDistanceValue(cumulative))}</td>
         <td data-col="type" data-lap-type="${lap.type}" data-bike="${bikeIndex}"
           data-distance="${Number.isFinite(lap.distance) ? lap.distance : ''}"
           data-duration="${Number.isFinite(lap.timer) ? lap.timer : ''}"
@@ -11717,10 +11931,10 @@ function buildBikeCompareHtml(activities, {
           data-cadence="${Number.isFinite(lap.cadence) ? lap.cadence : ''}">
           <span class="type-badge type-${lap.type}">${escapeHtml(lap.typeLabel)}</span></td>
         <td data-col="time">${escapeHtml(fmtDuration(lap.timer))}</td>
-        <td data-col="speed">${escapeHtml(fmtSpeed(speed))}</td>
-        <td data-col="power">${escapeHtml(fmtPower(lap.power))}</td>
-        <td data-col="hr">${escapeHtml(fmtHr(lap.hr))}</td>
-        <td data-col="cadence">${escapeHtml(fmtCadence(lap.cadence))}</td>
+        <td data-col="speed">${escapeHtml(fmtSpeedValue(speed))}</td>
+        <td data-col="power">${escapeHtml(fmtPowerValue(lap.power))}</td>
+        <td data-col="hr">${escapeHtml(fmtHrValue(lap.hr))}</td>
+        <td data-col="cadence">${Number.isFinite(lap.cadence) ? Math.round(lap.cadence) : '—'}</td>
       </tr>`;
     }).join('');
   }).join('');
@@ -11771,13 +11985,13 @@ function buildBikeCompareHtml(activities, {
       <td class="activity-cell"><span class="dot" style="background:${bike.color}"></span>${escapeHtml(bike.activity.name)}</td>
       <td class="date-cell">${escapeHtml(fmtDate(bike.activity.date))}</td>
       <td data-col="cum" data-sum-bike="${bikeIndex}" data-sum-metric="distance">${summary.distance !== null
-        ? escapeHtml(fmtDistance(summary.distance)) : '—'}</td>
+        ? escapeHtml(fmtDistanceValue(summary.distance)) : '—'}</td>
       <td data-col="time" data-sum-bike="${bikeIndex}" data-sum-metric="time">${summary.timer > 0
         ? escapeHtml(fmtDuration(summary.timer)) : '—'}</td>
-      <td data-col="speed" data-sum-bike="${bikeIndex}" data-sum-metric="speed">${escapeHtml(fmtSpeed(summarySpeed))}</td>
-      <td data-col="power" data-sum-bike="${bikeIndex}" data-sum-metric="power">${escapeHtml(fmtPower(summary.power))}</td>
-      <td data-col="hr" data-sum-bike="${bikeIndex}" data-sum-metric="hr">${escapeHtml(fmtHr(summary.hr))}</td>
-      <td data-col="cadence" data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${escapeHtml(fmtCadence(summary.cadence))}</td>
+      <td data-col="speed" data-sum-bike="${bikeIndex}" data-sum-metric="speed">${escapeHtml(fmtSpeedValue(summarySpeed))}</td>
+      <td data-col="power" data-sum-bike="${bikeIndex}" data-sum-metric="power">${escapeHtml(fmtPowerValue(summary.power))}</td>
+      <td data-col="hr" data-sum-bike="${bikeIndex}" data-sum-metric="hr">${escapeHtml(fmtHrValue(summary.hr))}</td>
+      <td data-col="cadence" data-sum-bike="${bikeIndex}" data-sum-metric="cadence">${Number.isFinite(summary.cadence) ? Math.round(summary.cadence) : '—'}</td>
     </tr>`;
   }).join('');
   const intervalLabel = (bike) => {
@@ -12083,7 +12297,7 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .interval-table .activity-cell { text-align:left; white-space:nowrap; }
 .interval-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
 .interval-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
 .interval-table .lap-num { font-weight:600; vertical-align:middle; }
 .interval-table tbody tr.activity-row td { border-bottom:0; }
 .interval-table tbody tr.activity-row td.lap-num {
@@ -12105,7 +12319,11 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
 .summary-table .activity-cell { text-align:left; white-space:nowrap; }
 .summary-table .date-cell { text-align:left; white-space:nowrap; color:${colors.muted}; }
 .summary-table thead th { color:${colors.muted}; font-size:9px; text-transform:uppercase;
-  letter-spacing:.05em; }
+  letter-spacing:.05em; vertical-align:top; }
+.summary-table .th-unit, .interval-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
 .type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
   border-radius:999px; font-size:9px; font-weight:600; }
@@ -12222,9 +12440,9 @@ ${mapScript}
   const fmtDistance = (meters) => {
     if (!Number.isFinite(meters)) return '—';
     const km = meters / 1000;
-    if (km >= 100) return km.toFixed(0) + ' km';
-    if (km >= 10) return km.toFixed(1) + ' km';
-    return km.toFixed(2) + ' km';
+    if (km >= 100) return km.toFixed(0);
+    if (km >= 10) return km.toFixed(1);
+    return km.toFixed(2);
   };
   const setBikeSummary = (bike, metric, text) => {
     const cell = document.querySelector(
@@ -12233,7 +12451,7 @@ ${mapScript}
     if (cell) cell.textContent = text;
   };
   const fmtSpeed = (mps) => (
-    Number.isFinite(mps) ? (mps * 3.6).toFixed(1) + ' km/h' : '—'
+    Number.isFinite(mps) ? (mps * 3.6).toFixed(1) : '—'
   );
   const updateBikeSummary = (hidden) => {
     const bikeIndexes = [...new Set(
@@ -12290,11 +12508,11 @@ ${mapScript}
       setBikeSummary(bike, 'speed', distance > 0 && timer > 0
         ? fmtSpeed(distance / timer) : '—');
       setBikeSummary(bike, 'power', powerTime > 0
-        ? Math.round(powerSum / powerTime) + ' W' : '—');
+        ? String(Math.round(powerSum / powerTime)) : '—');
       setBikeSummary(bike, 'hr', hrTime > 0
-        ? Math.round(hrSum / hrTime) + ' bpm' : '—');
+        ? String(Math.round(hrSum / hrTime)) : '—');
       setBikeSummary(bike, 'cadence', cadenceTime > 0
-        ? Math.round(cadenceSum / cadenceTime) + ' rpm' : '—');
+        ? String(Math.round(cadenceSum / cadenceTime)) : '—');
     }
   };
 
@@ -12361,6 +12579,823 @@ ${mapScript}
 }
 
 return { buildBikeCompareHtml };
+})();
+const __mod_js_multisportcompare_js = (() => {
+const { buildRunLaps, buildRunRoute } = __mod_js_run_js;
+const { buildSwimMap } = __mod_js_swimmap_js;
+const { buildSwimIntervals, buildSwimSummary, SWIM_INTERVAL_LABELS } = __mod_js_swim_js;
+const { buildBikeIntervalData } = __mod_js_bike_js;
+const { effectiveVo2max } = __mod_js_vo2max_js;
+const { maxHrAt } = __mod_js_athlete_profile_js;
+const { buildFocusPlots, focusPlotCss, focusPlotScript, numberLabel, paceLabel } = __mod_js_focusplots_js;
+const { DEFAULT_HR_MIN, DEFAULT_PACE_MAX } = __mod_js_plot_axis_js;
+const { deviceLabel } = __mod_js_device_js;
+const { displayCadence, escapeHtml, fmtCadence, fmtCalories, fmtDate, fmtDistance, fmtDistanceValue, fmtDuration, fmtElevation, fmtHr, fmtHrValue, fmtPaceOrSpeed, fmtPaceValue, fmtPower, fmtPowerValue, fmtSpeed, fmtSpeedValue, fmtSwimPace } = __mod_js_format_js;
+// Focused multisport / triathlon window: one compact overview card per leg
+// (swim, T1, bike, T2, run) and one route map with a color per leg.
+
+
+
+
+
+
+
+
+
+
+
+const LEG_COLORS = {
+  swimming: '#1D4ED8',
+  cycling: '#047857',
+  running: '#DC2626',
+  other: '#7C3AED',
+  transition: '#94a3b8',
+};
+
+function legColor(segment) {
+  if (segment.isTransition) return LEG_COLORS.transition;
+  return LEG_COLORS[segment.sport] || LEG_COLORS.other;
+}
+
+function legLabel(segment, transitionIndex) {
+  if (segment.isTransition) return `T${transitionIndex}`;
+  if (segment.sport === 'swimming') return 'Swim';
+  if (segment.sport === 'cycling') return 'Bike';
+  if (segment.sport === 'running') return 'Run';
+  return segment.sportLabel || 'Leg';
+}
+
+function legSubtitle(segment) {
+  if (segment.isTransition) return 'Transition';
+  if (segment.sport === 'swimming') {
+    const pool = Number(segment.session?.poolLength);
+    if (Number(segment.subSport) === 18) return 'Open-water swim';
+    return Number.isFinite(pool) ? `Pool swim · ${pool} m` : 'Pool swim';
+  }
+  return segment.sport === 'cycling'
+    ? 'Cycling'
+    : (segment.sport === 'running' ? 'Running' : (segment.sportLabel || ''));
+}
+
+function legRows(segment) {
+  const timer = segment.timer ?? segment.stats?.duration;
+  const distance = segment.distance ?? segment.stats?.distance;
+  const rows = [['Time', fmtDuration(timer)]];
+  if (Number.isFinite(distance) && distance > 0) {
+    rows.push(['Distance', segment.sport === 'swimming' || segment.isTransition
+      ? `${Math.round(distance)} m`
+      : fmtDistance(distance)]);
+  }
+  if (segment.sport === 'swimming') {
+    if (Number.isFinite(distance) && distance > 0 && Number.isFinite(timer) && timer > 0) {
+      rows.push(['Pace', `${fmtSwimPace((timer / distance) * 100)} /100 m`]);
+    }
+  } else if (segment.sport === 'cycling') {
+    const speed = segment.session?.avgSpeed
+      ?? (Number.isFinite(distance) && distance > 0 && Number.isFinite(timer) && timer > 0
+        ? distance / timer : null);
+    if (Number.isFinite(speed)) rows.push(['Speed', fmtSpeed(speed)]);
+    if (Number.isFinite(segment.session?.avgPower)) {
+      rows.push(['Avg power', fmtPower(segment.session.avgPower)]);
+    }
+  } else if (segment.sport === 'running') {
+    const speed = segment.session?.avgSpeed
+      ?? (Number.isFinite(distance) && distance > 0 && Number.isFinite(timer) && timer > 0
+        ? distance / timer : null);
+    if (Number.isFinite(speed)) rows.push(['Pace', fmtPaceOrSpeed(speed, 'running')]);
+  }
+  if (segment.sport === 'cycling' || segment.sport === 'running') {
+    const ascent = Number.isFinite(segment.session?.ascent)
+      ? segment.session.ascent
+      : segment.stats?.elevationGain;
+    rows.push(['Elev. gain', fmtElevation(ascent)]);
+  }
+  if (!segment.isTransition && Number.isFinite(segment.session?.avgHr)) {
+    rows.push(['Avg HR', fmtHr(segment.session.avgHr)]);
+  }
+  return rows.map(([label, value]) => (
+    `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`
+  )).join('');
+}
+
+function legCards(segments) {
+  let transitionIndex = 0;
+  return segments.map((segment) => {
+    if (segment.isTransition) transitionIndex += 1;
+    const label = legLabel(segment, transitionIndex);
+    const color = legColor(segment);
+    return `<section class="leg${segment.isTransition ? ' is-transition' : ''}"
+      style="--accent:${color}">
+      <div class="leg-head">
+        <span class="leg-dot" aria-hidden="true"></span>
+        <h3>${escapeHtml(label)}</h3>
+        <span class="leg-sub">${escapeHtml(legSubtitle(segment))}</span>
+      </div>
+      <dl>${legRows(segment)}</dl>
+    </section>`;
+  }).join('');
+}
+
+function legRoutes(segments) {
+  let transitionIndex = 0;
+  return segments.map((segment) => {
+    if (segment.isTransition) transitionIndex += 1;
+    const route = buildRunRoute({ samples: segment.samples });
+    const duration = segment.timer ?? segment.stats?.duration;
+    if (route.length < 2 || !Number.isFinite(duration) || duration <= 0) return null;
+    return {
+      activity: { name: legLabel(segment, transitionIndex) },
+      color: legColor(segment),
+      route,
+      duration,
+    };
+  }).filter(Boolean);
+}
+
+const TYPE_COLORS = {
+  warmup: '#f59e0b',
+  swim: '#4DABF7',
+  work: '#4DABF7',
+  recovery: '#22c55e',
+  cooldown: '#B197FC',
+  rest: '#94a3b8',
+  drill: '#f59e0b',
+  auto: '#22d3ee',
+  lap: '#94a3b8',
+};
+
+const RACE_DASHES = [[], [7, 4], [2, 3], [10, 4, 2, 4]];
+
+function fmtMeters(meters) {
+  return Number.isFinite(meters) && meters > 0 ? String(Math.round(meters)) : '—';
+}
+
+function fmtIntervalLength(meters) {
+  if (!Number.isFinite(meters) || meters <= 0) return '—';
+  const km = meters / 1000;
+  return km >= 10 ? km.toFixed(1) : km.toFixed(2);
+}
+
+function fmtStride(value) {
+  return Number.isFinite(value) ? value.toFixed(2) : '—';
+}
+
+function typeBadge(type, label) {
+  return `<span class="type-badge type-${type}" style="color:${TYPE_COLORS[type] || 'currentColor'}">${escapeHtml(label)}</span>`;
+}
+
+function asLegActivity(activity, segment) {
+  return {
+    ...activity,
+    sport: segment.sport,
+    subSport: segment.subSport,
+    samples: segment.samples,
+    laps: segment.laps,
+    session: segment.session,
+    stats: segment.stats,
+    poolLength: segment.session?.poolLength ?? activity.poolLength,
+  };
+}
+
+function legEntries(activities, sport) {
+  const entries = [];
+  activities.forEach((activity, raceIndex) => {
+    const segment = (activity.segments || []).find((item) => item.sport === sport);
+    if (!segment) return;
+    entries.push({
+      activity,
+      segment,
+      raceIndex,
+      color: legColor(segment),
+      legActivity: asLegActivity(activity, segment),
+    });
+  });
+  return entries;
+}
+
+function buildLapRows(entries, renderCells) {
+  const max = Math.max(0, ...entries.map((entry) => entry.intervals.length));
+  const rows = [];
+  for (let index = 0; index < max; index += 1) {
+    const group = entries
+      .map((entry) => ({ entry, lap: entry.intervals[index] }))
+      .filter((item) => item.lap);
+    group.forEach(({ entry, lap }, rowIndex) => {
+      const classes = [
+        'activity-row',
+        index % 2 === 1 ? 'lap-alt' : '',
+        rowIndex === group.length - 1 ? 'lap-end' : '',
+      ].filter(Boolean).join(' ');
+      rows.push(`<tr class="${classes}" data-sync-row="lap-${index}">
+        ${rowIndex === 0 ? `<td class="lap-num" rowspan="${group.length}">${index + 1}</td>` : ''}
+        <td class="activity-cell"><span class="dot" style="background:${entry.color}"></span>${escapeHtml(entry.activity.name)}</td>
+        <td class="date-cell">${escapeHtml(fmtDate(entry.activity.date))}</td>
+        ${renderCells(entry, lap, index)}
+      </tr>`);
+    });
+  }
+  return rows.join('');
+}
+
+function legSection({ title, subtitle, header, summaryHeader, rows, summaryRows }) {
+  return `<section class="panel leg-panel">
+    <div class="leg-panel-head">
+      <h2>${escapeHtml(title)}</h2>
+      <p class="sub">${escapeHtml(subtitle)}</p>
+    </div>
+    <div class="table-wrap"><table class="interval-table">
+      <thead><tr><th>Lap</th><th class="activity-cell">Activity</th><th class="date-cell">Date</th>${header}</tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="summary-block"><h3>Summary</h3>
+      <div class="table-wrap"><table class="summary-table">
+        <thead><tr>${summaryHeader}</tr></thead>
+        <tbody>${summaryRows}</tbody></table></div>
+    </div>
+  </section>`;
+}
+
+function buildSwimLegSection(activities) {
+  const entries = legEntries(activities, 'swimming').map((entry) => {
+    const intervals = buildSwimIntervals(entry.legActivity);
+    return { ...entry, intervals, summary: buildSwimSummary(entry.legActivity) };
+  }).filter((entry) => entry.intervals.length);
+  if (!entries.length) return '';
+  const hasPoolSwim = entries.some((entry) => !entry.summary?.isOpenWater);
+  const swolfHeader = hasPoolSwim ? '<th data-col="swolf">SWOLF</th>' : '';
+  const rows = buildLapRows(entries, (entry, lap) => {
+    const stroke = lap.strokeLabel !== lap.typeLabel && lap.strokeLabel !== '—'
+      ? `<span class="stroke">${escapeHtml(lap.strokeLabel)}</span>` : '';
+    const strokes = lap.type === 'rest' ? '—'
+      : (Number.isFinite(lap.strokes) ? Math.round(lap.strokes) : '—');
+    return `<td data-col="type">${typeBadge(lap.type, SWIM_INTERVAL_LABELS[lap.type] || lap.type)}${stroke}</td>
+      <td data-col="dist">${escapeHtml(fmtMeters(lap.distance))}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(lap.timer))}</td>
+      <td data-col="pace">${escapeHtml(fmtSwimPace(lap.pace))}</td>
+      <td data-col="strokes">${strokes}</td>
+      ${hasPoolSwim ? `<td data-col="swolf">${entry.summary?.isOpenWater ? '—' : (Number.isFinite(lap.swolf) ? Math.round(lap.swolf) : '—')}</td>` : ''}
+      <td data-col="hr">${escapeHtml(fmtHrValue(lap.avgHr))}</td>
+      <td data-col="cadence">${Number.isFinite(lap.cadence)
+        ? Math.round(displayCadence(lap.cadence, 'swimming')) : '—'}</td>`;
+  });
+  const summaryRows = entries.map((entry) => {
+    const summary = entry.summary || {};
+    const hr = entry.legActivity.stats?.avgHr ?? entry.legActivity.session?.avgHr;
+    return `<tr class="summary-row">
+      <td class="activity-cell"><span class="dot" style="background:${entry.color}"></span>${escapeHtml(entry.activity.name)}</td>
+      <td class="date-cell">${escapeHtml(fmtDate(entry.activity.date))}</td>
+      <td data-col="dist">${escapeHtml(fmtMeters(summary.distance))}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td data-col="pace">${escapeHtml(fmtSwimPace(summary.avgPace))}</td>
+      <td data-col="strokes">${Number.isFinite(summary.totalStrokes) ? Math.round(summary.totalStrokes) : '—'}</td>
+      ${hasPoolSwim ? `<td data-col="swolf">${summary.isOpenWater ? '—' : (Number.isFinite(summary.swolf) ? Math.round(summary.swolf) : '—')}</td>` : ''}
+      <td data-col="hr">${escapeHtml(fmtHrValue(hr))}</td>
+      <td data-col="cadence">${Number.isFinite(summary.avgCadence)
+        ? Math.round(displayCadence(summary.avgCadence, 'swimming')) : '—'}</td>
+    </tr>`;
+  }).join('');
+  return legSection({
+    title: 'Swim intervals',
+    subtitle: `Recorded laps · ${entries.length} ${entries.length === 1 ? 'race' : 'races'} · one row per race per lap`,
+    header: '<th data-col="type">Type</th><th data-col="dist">Dist <span class="th-unit">[m]</span></th><th data-col="time">Time</th>'
+      + '<th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th><th data-col="strokes">Strokes</th>'
+      + swolfHeader
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th><th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>',
+    summaryHeader: '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
+      + '<th data-col="dist">Distance <span class="th-unit">[m]</span></th><th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/100 m]</span></th>'
+      + '<th data-col="strokes">Strokes</th>'
+      + swolfHeader
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+      + '<th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>',
+    rows,
+    summaryRows,
+  });
+}
+
+function summarizeBikeIntervals(intervals) {
+  let distance = 0;
+  let distanceSeen = false;
+  let timer = 0;
+  let powerSum = 0;
+  let powerTime = 0;
+  let hrSum = 0;
+  let hrTime = 0;
+  let cadenceSum = 0;
+  let cadenceTime = 0;
+  for (const lap of intervals) {
+    const lapDistance = Number.isFinite(lap.distance) ? lap.distance : null;
+    const lapTimer = Number.isFinite(lap.timer) ? lap.timer : 0;
+    if (Number.isFinite(lapDistance)) {
+      distance += lapDistance;
+      distanceSeen = true;
+    }
+    timer += lapTimer;
+    if (Number.isFinite(lap.power) && lapTimer > 0) {
+      powerSum += lap.power * lapTimer;
+      powerTime += lapTimer;
+    }
+    if (Number.isFinite(lap.hr) && lapTimer > 0) {
+      hrSum += lap.hr * lapTimer;
+      hrTime += lapTimer;
+    }
+    if (Number.isFinite(lap.cadence) && lapTimer > 0) {
+      cadenceSum += lap.cadence * lapTimer;
+      cadenceTime += lapTimer;
+    }
+  }
+  return {
+    distance: distanceSeen ? distance : null,
+    timer,
+    speed: distance > 0 && timer > 0 ? distance / timer : null,
+    power: powerTime > 0 ? powerSum / powerTime : null,
+    hr: hrTime > 0 ? hrSum / hrTime : null,
+    cadence: cadenceTime > 0 ? cadenceSum / cadenceTime : null,
+  };
+}
+
+function buildBikeLegSection(activities) {
+  const entries = legEntries(activities, 'cycling').map((entry) => {
+    const data = buildBikeIntervalData(entry.legActivity);
+    const intervals = Array.isArray(data.intervals) ? data.intervals : [];
+    let total = 0;
+    let seen = false;
+    const cumulative = intervals.map((lap) => {
+      if (Number.isFinite(lap.distance)) {
+        total += lap.distance;
+        seen = true;
+      }
+      return seen ? total : null;
+    });
+    return {
+      ...entry,
+      intervals,
+      source: data.source,
+      cumulative,
+      summary: summarizeBikeIntervals(intervals),
+    };
+  }).filter((entry) => entry.intervals.length);
+  if (!entries.length) return '';
+  const sourceLabels = {
+    auto: 'Auto-detected power intervals',
+    recorded: 'Recorded laps',
+    template: 'Workout intervals',
+  };
+  const sources = new Set(entries.map((entry) => entry.source));
+  const source = sources.size === 1
+    ? (sourceLabels[entries[0].source] || 'Intervals')
+    : 'Recorded / auto intervals';
+  const rows = buildLapRows(entries, (entry, lap, index) => {
+    const speed = Number.isFinite(lap.distance) && lap.distance > 0
+      && Number.isFinite(lap.timer) && lap.timer > 0
+      ? lap.distance / lap.timer : null;
+    return `<td data-col="cum">${escapeHtml(fmtDistanceValue(entry.cumulative[index]))}</td>
+      <td data-col="type">${typeBadge(lap.type, lap.typeLabel || lap.type)}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(lap.timer))}</td>
+      <td data-col="speed">${escapeHtml(fmtSpeedValue(speed))}</td>
+      <td data-col="power">${escapeHtml(fmtPowerValue(lap.power))}</td>
+      <td data-col="hr">${escapeHtml(fmtHrValue(lap.hr))}</td>
+      <td data-col="cadence">${Number.isFinite(lap.cadence) ? Math.round(lap.cadence) : '—'}</td>`;
+  });
+  const summaryRows = entries.map((entry) => {
+    const summary = entry.summary;
+    return `<tr class="summary-row">
+      <td class="activity-cell"><span class="dot" style="background:${entry.color}"></span>${escapeHtml(entry.activity.name)}</td>
+      <td class="date-cell">${escapeHtml(fmtDate(entry.activity.date))}</td>
+      <td data-col="cum">${escapeHtml(fmtDistanceValue(summary.distance))}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td data-col="speed">${escapeHtml(fmtSpeedValue(summary.speed))}</td>
+      <td data-col="power">${escapeHtml(fmtPowerValue(summary.power))}</td>
+      <td data-col="hr">${escapeHtml(fmtHrValue(summary.hr))}</td>
+      <td data-col="cadence">${Number.isFinite(summary.cadence) ? Math.round(summary.cadence) : '—'}</td>
+    </tr>`;
+  }).join('');
+  return legSection({
+    title: 'Bike intervals',
+    subtitle: `${source} · ${entries.length} ${entries.length === 1 ? 'race' : 'races'} · one row per race per lap`,
+    header: '<th data-col="cum">Cum. dist <span class="th-unit">[km]</span></th><th data-col="type">Type</th><th data-col="time">Time</th>'
+      + '<th data-col="speed">Speed <span class="th-unit">[km/h]</span></th><th data-col="power">Power <span class="th-unit">[W]</span></th>'
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+      + '<th data-col="cadence">Cadence <span class="th-unit">[rpm]</span></th>',
+    summaryHeader: '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
+      + '<th data-col="cum">Distance <span class="th-unit">[km]</span></th><th data-col="time">Time</th>'
+      + '<th data-col="speed">Speed <span class="th-unit">[km/h]</span></th>'
+      + '<th data-col="power">Power <span class="th-unit">[W]</span></th>'
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
+      + '<th data-col="cadence">Cadence <span class="th-unit">[rpm]</span></th>',
+    rows,
+    summaryRows,
+  });
+}
+
+function summarizeRunIntervals(intervals, maxHr, vo2maxSettings) {
+  let distance = 0;
+  let timer = 0;
+  let ascent = 0;
+  let descent = 0;
+  let hrSum = 0;
+  let hrTime = 0;
+  let cadenceSum = 0;
+  let cadenceTime = 0;
+  let strideSum = 0;
+  let strideDistance = 0;
+  for (const lap of intervals) {
+    const lapDistance = Number.isFinite(lap.distance) ? lap.distance : 0;
+    const lapTimer = Number.isFinite(lap.timer) ? lap.timer : 0;
+    distance += lapDistance;
+    timer += lapTimer;
+    if (Number.isFinite(lap.ascent)) ascent += lap.ascent;
+    if (Number.isFinite(lap.descent)) descent += lap.descent;
+    if (Number.isFinite(lap.avgHr) && lapTimer > 0) {
+      hrSum += lap.avgHr * lapTimer;
+      hrTime += lapTimer;
+    }
+    if (Number.isFinite(lap.avgCadence) && lapTimer > 0) {
+      cadenceSum += lap.avgCadence * lapTimer;
+      cadenceTime += lapTimer;
+    }
+    if (Number.isFinite(lap.strideLength) && lapDistance > 0) {
+      strideSum += lap.strideLength * lapDistance;
+      strideDistance += lapDistance;
+    }
+  }
+  const hr = hrTime > 0 ? hrSum / hrTime : null;
+  const rawCadence = cadenceTime > 0 ? cadenceSum / cadenceTime : null;
+  return {
+    distance,
+    timer,
+    pace: distance > 0 && timer > 0 ? distance / timer : null,
+    hr,
+    cadence: displayCadence(rawCadence, 'running'),
+    stride: strideDistance > 0 ? strideSum / strideDistance : null,
+    vo2max: effectiveVo2max({
+      distanceMeters: distance,
+      durationSeconds: timer,
+      avgHr: hr,
+      maxHr,
+      ascentM: ascent,
+      descentM: descent,
+      ...(vo2maxSettings || {}),
+    }),
+  };
+}
+
+function buildRunLegSection(activities, athleteProfile, vo2maxSettings) {
+  const entries = legEntries(activities, 'running').map((entry) => {
+    const result = buildRunLaps(entry.legActivity);
+    const maxHr = maxHrAt(athleteProfile, entry.activity.date);
+    const intervals = result.laps.map((lap) => ({
+      ...lap,
+      vo2max: effectiveVo2max({
+        distanceMeters: lap.distance,
+        durationSeconds: lap.timer,
+        avgHr: lap.avgHr,
+        maxHr,
+        ascentM: lap.ascent,
+        descentM: lap.descent,
+        ...(vo2maxSettings || {}),
+      }),
+    }));
+    let total = 0;
+    let seen = false;
+    const cumulative = intervals.map((lap) => {
+      if (Number.isFinite(lap.distance)) {
+        total += lap.distance;
+        seen = true;
+      }
+      return seen ? total : null;
+    });
+    return {
+      ...entry,
+      intervals,
+      source: result.source,
+      cumulative,
+      summary: summarizeRunIntervals(intervals, maxHr, vo2maxSettings),
+    };
+  }).filter((entry) => entry.intervals.length);
+  if (!entries.length) return '';
+  const hasStride = entries.some((entry) => entry.intervals.some(
+    (lap) => Number.isFinite(lap.strideLength),
+  ));
+  const sourceLabels = { recorded: 'Recorded laps', splits: '1 km splits' };
+  const sources = new Set(entries.map((entry) => entry.source));
+  const source = sources.size === 1
+    ? (sourceLabels[entries[0].source] || 'Intervals')
+    : 'Recorded laps / splits';
+  const rows = buildLapRows(entries, (entry, lap, index) => {
+    const pace = Number.isFinite(lap.distance) && lap.distance > 0
+      && Number.isFinite(lap.timer) && lap.timer > 0
+      ? lap.distance / lap.timer : null;
+    return `<td data-col="cum">${escapeHtml(fmtDistanceValue(entry.cumulative[index]))}</td>
+      <td data-col="type">${typeBadge(lap.type, lap.typeLabel)}</td>
+      <td data-col="dist">${escapeHtml(fmtIntervalLength(lap.distance))}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(lap.timer))}</td>
+      <td data-col="pace">${escapeHtml(fmtPaceValue(pace))}</td>
+      <td data-col="vo2max">${Number.isFinite(lap.vo2max) ? lap.vo2max.toFixed(1) : '—'}</td>
+      <td data-col="hr">${Number.isFinite(lap.avgHr) ? Math.round(lap.avgHr) : '—'}</td>
+      <td data-col="cadence">${Number.isFinite(lap.avgCadence) ? Math.round(displayCadence(lap.avgCadence, 'running')) : '—'}</td>
+      ${hasStride ? `<td data-col="stride">${escapeHtml(fmtStride(lap.strideLength))}</td>` : ''}`;
+  });
+  const summaryRows = entries.map((entry) => {
+    const summary = entry.summary;
+    return `<tr class="summary-row">
+      <td class="activity-cell"><span class="dot" style="background:${entry.color}"></span>${escapeHtml(entry.activity.name)}</td>
+      <td class="date-cell">${escapeHtml(fmtDate(entry.activity.date))}</td>
+      <td data-col="dist">${escapeHtml(fmtIntervalLength(summary.distance))}</td>
+      <td data-col="time">${escapeHtml(fmtDuration(summary.timer))}</td>
+      <td data-col="pace">${escapeHtml(fmtPaceValue(summary.pace))}</td>
+      <td data-col="vo2max">${Number.isFinite(summary.vo2max) ? summary.vo2max.toFixed(1) : '—'}</td>
+      <td data-col="hr">${Number.isFinite(summary.hr) ? Math.round(summary.hr) : '—'}</td>
+      <td data-col="cadence">${Number.isFinite(summary.cadence) ? Math.round(summary.cadence) : '—'}</td>
+      ${hasStride ? `<td data-col="stride">${escapeHtml(fmtStride(summary.stride))}</td>` : ''}
+    </tr>`;
+  }).join('');
+  return legSection({
+    title: 'Run intervals',
+    subtitle: `${source} · ${entries.length} ${entries.length === 1 ? 'race' : 'races'} · one row per race per lap`,
+    header: '<th data-col="cum">Cum. dist <span class="th-unit">[km]</span></th><th data-col="type">Type</th><th data-col="dist">Length <span class="th-unit">[km]</span></th>'
+      + '<th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th><th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th><th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>'
+      + (hasStride ? '<th data-col="stride">Stride <span class="th-unit">[m]</span></th>' : ''),
+    summaryHeader: '<th class="activity-cell">Activity</th><th class="date-cell">Date</th>'
+      + '<th data-col="dist">Distance <span class="th-unit">[km]</span></th><th data-col="time">Time</th><th data-col="pace">Pace <span class="th-unit">[/km]</span></th>'
+      + '<th data-col="vo2max">VO2max <span class="th-unit">[mL/kg/min]</span></th>'
+      + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th><th data-col="cadence">Cadence <span class="th-unit">[spm]</span></th>'
+      + (hasStride ? '<th data-col="stride">Stride <span class="th-unit">[m]</span></th>' : ''),
+    rows,
+    summaryRows,
+  });
+}
+
+function buildJointPlots(activities, colors) {
+  const series = [];
+  activities.forEach((activity, raceIndex) => {
+    const segments = activity.segments || [];
+    const offsets = new Map();
+    let raceDistance = 0;
+    for (const segment of segments) {
+      offsets.set(segment, raceDistance);
+      const first = segment.samples?.[0];
+      const last = segment.samples?.[segment.samples.length - 1];
+      const span = Number.isFinite(segment.distance)
+        ? segment.distance
+        : (Number.isFinite(last?.dist) && Number.isFinite(first?.dist)
+          ? Math.max(0, last.dist - first.dist) : 0);
+      if (Number.isFinite(span) && span > 0) raceDistance += span;
+    }
+    for (const segment of segments) {
+      if (!['swimming', 'cycling', 'running'].includes(segment.sport)) continue;
+      const samples = (segment.samples || []).filter((sample) => (
+        Number.isFinite(sample.t) || Number.isFinite(sample.elapsed)
+      ));
+      if (samples.length < 2) continue;
+      const firstSample = samples[0];
+      const firstElapsed = Number.isFinite(firstSample.elapsed) ? firstSample.elapsed : 0;
+      const firstDist = samples.find((sample) => Number.isFinite(sample.dist))?.dist;
+      const offset = offsets.get(segment) || 0;
+      const plotSamples = samples.map((sample) => {
+        const globalElapsed = Number.isFinite(sample.elapsed)
+          ? sample.elapsed
+          : (Number.isFinite(sample.t) && Number.isFinite(activity.samples?.[0]?.t)
+            ? (sample.t - activity.samples[0].t) / 1000 : null);
+        const localElapsed = Number.isFinite(globalElapsed)
+          ? globalElapsed - firstElapsed : null;
+        const localDist = Number.isFinite(sample.dist) && Number.isFinite(firstDist)
+          ? Math.max(0, sample.dist - firstDist) : null;
+        const globalDist = Number.isFinite(localDist) ? offset + localDist : null;
+        const speed = sample.speed;
+        return {
+          ...sample,
+          elapsed: globalElapsed,
+          dist: globalDist,
+          localElapsed,
+          localDist,
+          cadencePlot: displayCadence(sample.cad, segment.sport),
+          swimPace: segment.sport === 'swimming' && Number.isFinite(speed) && speed > 0.05
+            ? 100 / speed : null,
+          bikeSpeed: segment.sport === 'cycling' && Number.isFinite(speed)
+            ? speed * 3.6 : null,
+          runPace: segment.sport === 'running' && Number.isFinite(speed) && speed > 0.05
+            ? 1000 / speed : null,
+        };
+      });
+      series.push({
+        name: `${activity.name} · ${legLabel(segment, 0)}`,
+        date: fmtDate(activity.date),
+        color: legColor(segment),
+        dash: RACE_DASHES[raceIndex % RACE_DASHES.length],
+        samples: plotSamples,
+        intervals: [],
+      });
+    }
+  });
+  if (!series.length) return { section: '', css: '', script: '' };
+  const metrics = [
+    { key: 'hr', label: 'Heart rate', short: 'HR', unit: 'bpm', plotFormat: 'integer',
+      value: (sample) => sample.hr, format: numberLabel, defaultMin: DEFAULT_HR_MIN },
+    { key: 'cadence', label: 'Cadence / stroke rate', short: 'Cadence', unit: '',
+      plotFormat: 'integer', value: (sample) => sample.cadencePlot,
+      format: numberLabel, minZero: true },
+    { key: 'alt', label: 'Elevation', short: 'Elev', unit: 'm', plotFormat: 'integer',
+      value: (sample) => sample.alt, format: numberLabel },
+    { key: 'swimPace', label: 'Swim pace', short: 'Swim pace', unit: '/100 m',
+      plotFormat: 'pace', value: (sample) => sample.swimPace,
+      format: paceLabel, invert: true, defaultMax: DEFAULT_PACE_MAX,
+      xTime: 'localElapsed', xDist: 'localDist' },
+    { key: 'bikeSpeed', label: 'Bike speed', short: 'Bike speed', unit: 'km/h',
+      plotFormat: 'decimal', value: (sample) => sample.bikeSpeed,
+      format: (value) => value.toFixed(1), minZero: true,
+      xTime: 'localElapsed', xDist: 'localDist' },
+    { key: 'runPace', label: 'Run pace', short: 'Run pace', unit: '/km',
+      plotFormat: 'pace', value: (sample) => sample.runPace,
+      format: paceLabel, invert: true, defaultMax: DEFAULT_PACE_MAX,
+      xTime: 'localElapsed', xDist: 'localDist' },
+  ];
+  return {
+    section: buildFocusPlots({
+      series,
+      metrics,
+      typeColors: {},
+      colors,
+      sport: 'generic',
+    }),
+    css: focusPlotCss(colors),
+    script: focusPlotScript(),
+  };
+}
+
+function buildMultisportFocusHtml(activities, {
+  dark = false,
+  athleteProfile = null,
+  vo2maxSettings = null,
+} = {}) {
+  const colors = dark ? {
+    bg: '#0b0f14', panel: '#131a23', panel2: '#0f151d', border: '#222c38',
+    text: '#e6edf3', muted: '#8b949e',
+  } : {
+    bg: '#f4f7fb', panel: '#ffffff', panel2: '#f1f5f9', border: '#e2e8f0',
+    text: '#0f172a', muted: '#64748b',
+  };
+  const count = activities.length;
+  const mapRoutes = [];
+  const raceSections = activities.map((activity) => {
+    const segments = Array.isArray(activity.segments) ? activity.segments : [];
+    const device = deviceLabel(activity.fileId);
+    const calories = fmtCalories(activity.stats?.calories);
+    const race = activities.length > 1
+      ? `<h2 class="race-title">${escapeHtml(activity.name)}</h2>`
+      : '';
+    const meta = [
+      fmtDate(activity.date),
+      `Total ${fmtDuration(activity.stats?.duration)}`,
+      fmtDistance(activity.stats?.distance),
+      calories !== '—' ? calories : null,
+      device !== '—' ? device : null,
+    ].filter(Boolean).join(' · ');
+    mapRoutes.push(...legRoutes(segments));
+    return `<section class="race">
+      ${race}
+      <p class="race-meta">${escapeHtml(meta)}</p>
+      <div class="legs">${segments.length
+        ? legCards(segments)
+        : '<p class="muted">No leg sessions in this file.</p>'}</div>
+    </section>`;
+  }).join('');
+  const map = mapRoutes.length
+    ? buildSwimMap({
+      swims: mapRoutes,
+      dark,
+      colors,
+      mapId: 'multisport-map',
+      title: 'Route map',
+      subtitle: count === 1
+        ? 'All legs on one map; colors match the overview cards.'
+        : 'All routes from the selected races; colors follow the leg.',
+      playback: false,
+    })
+    : null;
+  const mapHead = map?.head || '';
+  const mapCss = map?.css || '';
+  const mapScript = map?.script || '';
+  const mapSection = map?.section || '';
+  const plot = buildJointPlots(activities, colors);
+  const legSections = [
+    buildSwimLegSection(activities),
+    buildBikeLegSection(activities),
+    buildRunLegSection(activities, athleteProfile, vo2maxSettings),
+  ].filter(Boolean).join('');
+  const title = count === 1
+    ? `${activities[0].name} — multisport`
+    : `Multisport comparison — ${count} races`;
+  const heading = count === 1 ? activities[0].name : 'Multisport comparison';
+  const noun = count === 1 ? 'race' : 'races';
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+${mapHead}
+<style>
+:root { color-scheme: ${dark ? 'dark' : 'light'}; }
+* { box-sizing: border-box; }
+body { margin:0; background:${colors.bg}; color:${colors.text};
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height:1.45; }
+.wrap { max-width:1480px; margin:0 auto; padding:32px 24px 48px; }
+header { padding-bottom:18px; border-bottom:1px solid ${colors.border}; margin-bottom:22px; }
+.eyebrow { margin:0; color:${colors.muted}; font-size:10px; font-weight:650;
+  letter-spacing:.12em; text-transform:uppercase; }
+h1 { margin:6px 0 4px; font-size:26px; letter-spacing:-.02em; }
+.sub { margin:0; color:${colors.muted}; font-size:12px; }
+.race { margin-bottom:26px; }
+.race-title { margin:0 0 3px; font-size:18px; }
+.race-meta { margin:0 0 10px; color:${colors.muted}; font-size:11px;
+  font-variant-numeric:tabular-nums; }
+.legs { display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:10px; }
+.leg { background:${colors.panel}; border:1px solid ${colors.border};
+  border-left:3px solid var(--accent); border-radius:10px; padding:12px 14px; }
+.leg.is-transition { background:${colors.panel2}; }
+.leg-head { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }
+.leg-dot { width:8px; height:8px; border-radius:50%; background:var(--accent);
+  flex:0 0 auto; }
+.leg h3 { margin:0; font-size:14px; }
+.leg-sub { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.leg dl { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px;
+  margin:10px 0 0; }
+.leg dt { color:${colors.muted}; font-size:9px; text-transform:uppercase;
+  letter-spacing:.05em; }
+.leg dd { margin:1px 0 0; font-size:12px; font-weight:600;
+  font-variant-numeric:tabular-nums; }
+.panel { margin-top:18px; padding:16px; background:${colors.panel};
+  border:1px solid ${colors.border}; border-radius:12px; }
+.panel h2 { margin:0 0 8px; color:${colors.muted}; font-size:12px;
+  text-transform:uppercase; letter-spacing:.07em; }
+.panel .sub { margin:0 0 10px; }
+.swim-legend { margin-top:12px; }
+.leg-panel { margin-top:22px; }
+.leg-panel-head h2 { margin:0 0 3px; color:${colors.text}; font-size:17px;
+  text-transform:none; letter-spacing:0; }
+.leg-panel-head .sub { margin:0 0 10px; color:${colors.muted}; font-size:11px; }
+.leg-panel .interval-table, .leg-panel .summary-table {
+  margin-left:auto; margin-right:auto; }
+.table-wrap { overflow-x:auto; }
+.interval-table, .summary-table { width:max-content; border-collapse:collapse;
+  font-size:11px; }
+.interval-table th, .interval-table td, .summary-table th, .summary-table td {
+  padding:6px 8px; text-align:right; white-space:nowrap; border-bottom:0; }
+.interval-table thead th, .summary-table thead th { color:${colors.muted};
+  font-size:9px; text-transform:uppercase; letter-spacing:.05em;
+  border-bottom:1px solid ${colors.border}; vertical-align:top; }
+.interval-table .th-unit, .summary-table .th-unit {
+  display:block; margin-top:2px; color:${colors.muted}; font-size:9px;
+  font-weight:400; text-transform:none; letter-spacing:0;
+}
+.interval-table th:first-child { text-align:center; }
+.interval-table .lap-num { width:1%; text-align:center; vertical-align:middle;
+  font-weight:650; border-bottom:1px solid ${colors.border}; }
+.interval-table .activity-cell, .summary-table .activity-cell {
+  width:1%; text-align:left; }
+.interval-table .date-cell, .summary-table .date-cell { width:1%;
+  text-align:left; color:${colors.muted}; }
+.interval-table tbody tr.lap-alt td { background:${dark
+  ? 'rgba(148,163,184,0.10)' : 'rgba(148,163,184,0.12)'}; }
+.interval-table tbody tr.lap-end td { border-bottom:1px solid ${colors.border}; }
+.interval-table .dot, .summary-table .dot { display:inline-block; width:8px;
+  height:8px; border-radius:50%; margin-right:5px; vertical-align:1px; }
+.type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
+  border-radius:999px; font-size:9px; font-weight:600; line-height:1.5;
+  white-space:nowrap; }
+.stroke { display:block; margin-top:1px; color:${colors.muted}; font-size:9px; }
+.summary-block { margin-top:14px; }
+.summary-block h3 { margin:0 0 6px; color:${colors.muted}; font-size:12px;
+  text-transform:uppercase; letter-spacing:.07em; }
+.summary-table .summary-row td { background:${dark
+  ? 'rgba(148,163,184,0.08)' : 'rgba(148,163,184,0.06)'}; }
+.muted { color:${colors.muted}; }
+${plot.css}
+${mapCss}
+footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
+@media (max-width:720px) {
+  .wrap { padding:20px 14px; }
+  .legs { grid-template-columns:1fr 1fr; }
+}
+</style></head>
+<body><div class="wrap">
+<header><p class="eyebrow">FitStack · Multisport</p>
+<h1>${escapeHtml(heading)}</h1>
+<p class="sub">${count} ${noun} · swim, T1, bike, T2, run · one route map · joint plots</p></header>
+${mapSection}
+${raceSections}
+${plot.section}
+${legSections}
+<footer>Generated by FitStack · compact leg overview, joint plots and per-leg lap tables; transitions keep their times.</footer>
+</div>
+${mapScript}
+${plot.section ? `<script>${plot.script}<\/script>` : ''}
+</body></html>`;
+}
+
+return { buildMultisportFocusHtml };
 })();
 const __mod_js_workout_store_js = (() => {
 // Workout storage with two interchangeable backends:
@@ -13588,6 +14623,17 @@ function resolveComparisonSnapshot(snapshot, activities) {
 return { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot };
 })();
 const __mod_js_activity_type_js = (() => {
+function isMultisportActivity(activity) {
+  if (activity?.sport) return activity.sport === 'multisport';
+  const sports = new Set(
+    (activity?.segments || [])
+      .filter((segment) => !segment.isTransition)
+      .map((segment) => segment.sport)
+      .filter(Boolean),
+  );
+  return sports.size > 1;
+}
+
 function isOpenWaterActivity(activity) {
   if (activity?.sport !== 'swimming') return false;
   const subSport = activity.session?.subSport
@@ -13616,6 +14662,7 @@ function isTrailRunningActivity(activity) {
 }
 
 function activityTypeKey(activity) {
+  if (isMultisportActivity(activity)) return 'multisport';
   if (isOpenWaterActivity(activity)) return 'swimming:open-water';
   if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
   if (isTrailRunningActivity(activity)) return 'running:trail';
@@ -13623,13 +14670,14 @@ function activityTypeKey(activity) {
 }
 
 function activityTypeLabel(activity) {
+  if (isMultisportActivity(activity)) return 'Multisport';
   if (isOpenWaterActivity(activity)) return 'Open water swimming';
   if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
   if (isTrailRunningActivity(activity)) return 'Trail running';
   return activity?.sportLabel || activity?.sport || 'Unknown';
 }
 
-return { isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel };
+return { isMultisportActivity, isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel };
 })();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
@@ -13648,16 +14696,18 @@ const { buildRunCompareHtml } = __mod_js_runcompare_js;
 const { buildActivityCompareHtml } = __mod_js_activitycompare_js;
 const { buildSwimFocusHtml } = __mod_js_swimcompare_js;
 const { buildBikeCompareHtml } = __mod_js_bikecompare_js;
+const { buildMultisportFocusHtml } = __mod_js_multisportcompare_js;
 const { isBikeActivity } = __mod_js_bike_js;
 const { loadWorkoutData, saveWorkoutAttachment } = __mod_js_workout_api_js;
 const { initWorkoutEditor } = __mod_js_workout_editor_js;
 const { cacheActivityFile, deleteComparison, fetchActivityFile, fetchComparison, fetchComparisons, lookupActivityFiles, saveComparison } = __mod_js_comparison_api_js;
 const { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot } = __mod_js_comparison_state_js;
 const { activityFromSummary, buildActivitySummary } = __mod_js_activity_summary_js;
-const { activityTypeKey, activityTypeLabel } = __mod_js_activity_type_js;
+const { activityTypeKey, activityTypeLabel, isMultisportActivity, isOpenWaterActivity } = __mod_js_activity_type_js;
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
-const { fmtDuration, fmtDistance, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
+const { fmtDuration, fmtDistance, fmtDistanceValue, fmtPaceValue, fmtSpeedValue, fmtElevationValue, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
 
 
 
@@ -14434,20 +15484,20 @@ const STAT_LABELS = {
   activity: ['Activity'],
   date: ['Date'],
   time: ['Time'],
-  distance: ['Distance'],
-  hr: ['Heart rate', 'avg / max · bpm'],
-  power: ['Power', 'avg / NP / max · W'],
-  speed: ['Speed', 'average'],
-  pace: ['Pace', 'average'],
-  vo2max: ['VO2max', 'mL/kg/min'],
-  paceSpeed: ['Speed / pace', 'average'],
-  elevation: ['Elev. gain', 'meters'],
-  cadence: ['Cadence', 'rpm'],
-  calories: ['Calories', 'kcal'],
-  swimPace: ['Avg pace', 'per 100 m'],
-  strokes: ['Strokes', 'total'],
-  swolf: ['SWOLF', 'per length'],
-  strokeLength: ['Strokes/length', 'average'],
+  distance: ['Distance', '[km]'],
+  hr: ['Heart rate', '[bpm]'],
+  power: ['Power', '[W]'],
+  speed: ['Speed', '[km/h]'],
+  pace: ['Pace', '[/km]'],
+  vo2max: ['VO2max', '[mL/kg/min]'],
+  paceSpeed: ['Speed / pace', ''],
+  elevation: ['Elev. gain', '[m]'],
+  cadence: ['Cadence', ''],
+  calories: ['Calories', '[kcal]'],
+  swimPace: ['Avg pace', '[/100 m]'],
+  strokes: ['Strokes', ''],
+  swolf: ['SWOLF', ''],
+  strokeLength: ['Strokes/length', ''],
 };
 
 function statsSchema(activities) {
@@ -14471,7 +15521,12 @@ function statsColumns(schema, activities) {
   const columns = ['activity', 'date', 'time', 'distance'];
 
   if (schema === 'swim') {
-    columns.push('swimPace', 'strokes', 'swolf', 'strokeLength', 'hr');
+    const hasPoolSwim = activities.some((activity) => (
+      activity.sport === 'swimming' && !isOpenWaterActivity(activity)
+    ));
+    columns.push('swimPace', 'strokes');
+    if (hasPoolSwim) columns.push('swolf');
+    columns.push('strokeLength', 'hr');
   } else if (schema === 'run') {
     columns.push('hr');
     if (hasPower) columns.push('power');
@@ -14573,13 +15628,31 @@ function sortedActivities(activities) {
   });
 }
 
-function renderStatsHead(columns, schema) {
+function renderStatsHead(columns, schema, activities = []) {
   if (!els.statsHead) return;
   els.statsHead.innerHTML = `<tr>${columns.map((key) => {
     const [label, defaultSub = ''] = STAT_LABELS[key] || [key];
     let sub = defaultSub;
     if (key === 'cadence') {
-      sub = schema === 'run' ? 'spm' : schema === 'bike' ? 'rpm' : 'rpm / spm';
+      const units = new Set(activities.map((activity) => (
+        activity.sport === 'swimming' || isRunLike(activity.sport) ? 'spm' : 'rpm'
+      )));
+      if (!units.size) {
+        sub = schema === 'run' ? '[spm]' : (schema === 'bike' ? '[rpm]' : '[rpm / spm]');
+      } else if (units.size === 1) {
+        sub = `[${[...units][0]}]`;
+      } else {
+        sub = '[rpm / spm]';
+      }
+    }
+    if (key === 'paceSpeed') {
+      const units = [];
+      if (activities.some((activity) => (
+        activity.sport !== 'swimming' && !isRunLike(activity.sport)
+      ))) units.push('km/h');
+      if (activities.some((activity) => isRunLike(activity.sport))) units.push('/km');
+      if (activities.some((activity) => activity.sport === 'swimming')) units.push('/100 m');
+      sub = `[${units.join(' · ') || 'speed / pace'}]`;
     }
     const active = state.sortKey === key;
     const ariaSort = active
@@ -14612,10 +15685,15 @@ function isRunFocusActivity(activity) {
 function isGenericFocusActivity(activity) {
   return !isBikeActivity(activity)
     && activity.sport !== 'swimming'
-    && !/run/i.test(activity.sport || '');
+    && !/run/i.test(activity.sport || '')
+    && !isMultisportActivity(activity);
 }
 
 function compareMode(selected) {
+  if (selected.length >= 1 && selected.length <= 4
+    && selected.every((activity) => isMultisportActivity(activity))) {
+    return 'multisport';
+  }
   if (selected.length >= 1 && selected.length <= 4
     && selected.every((activity) => isRunFocusActivity(activity))) {
     return 'runs';
@@ -14650,6 +15728,8 @@ function syncCompareButton() {
       els.compareSelected.textContent = `Compare ${selected.length} bikes`;
     } else if (mode === 'activities') {
       els.compareSelected.textContent = `Compare ${selected.length} activities`;
+    } else if (mode === 'multisport') {
+      els.compareSelected.textContent = `Compare ${selected.length} multisport`;
     } else {
       els.compareSelected.textContent = 'Compare selected';
     }
@@ -14675,6 +15755,8 @@ function openSelectedCompare() {
     openBikeCompare();
   } else if (mode === 'activities') {
     openActivityCompare();
+  } else if (mode === 'multisport') {
+    openMultisportCompare();
   } else {
     toast('Select 1–4 activities', 'warn');
   }
@@ -14711,6 +15793,10 @@ function updateStats() {
     Number.isFinite(value) ? Math.round(value).toLocaleString() : '—'
   );
   const decimal = (value) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+  const paceSpeedValue = (speed, sport) => {
+    if (!Number.isFinite(speed) || speed <= 0.1) return '—';
+    return isRunLike(sport) ? fmtPaceValue(speed) : fmtSpeedValue(speed);
+  };
 
   const filtered = filteredActivities();
   const filteredIds = new Set(filtered.map((activity) => activity.id));
@@ -14726,7 +15812,7 @@ function updateStats() {
     state.sortKey = 'date';
     state.sortDir = 'desc';
   }
-  renderStatsHead(columns, schema);
+  renderStatsHead(columns, schema, schemaActivities);
 
   els.filterCount.textContent = `${filtered.length} of ${state.activities.length}`;
   syncCompareButton();
@@ -14775,7 +15861,8 @@ function updateStats() {
     const comparable = isRunLike(activity.sport)
       || activity.sport === 'swimming'
       || isBikeActivity(activity)
-      || isGenericFocusActivity(activity);
+      || isGenericFocusActivity(activity)
+      || isMultisportActivity(activity);
     const compareChecked = state.compareSelection.has(activity.id);
     const compareControl = comparable
       ? `<input type="checkbox" class="row-compare" data-compare-id="${activity.id}"
@@ -14809,24 +15896,24 @@ function updateStats() {
         case 'time':
           return `<td>${escapeHtml(fmtDuration(stats.duration))}${deltaCell(stats.duration, base.duration, isBaseline)}</td>`;
         case 'distance':
-          return `<td>${escapeHtml(fmtDistance(distance))}${deltaCell(distance, baseDistance, isBaseline)}</td>`;
+          return `<td>${escapeHtml(fmtDistanceValue(distance))}${deltaCell(distance, baseDistance, isBaseline)}</td>`;
         case 'hr':
           return `<td>${pair(stats.avgHr, stats.maxHr)}${deltaCell(stats.avgHr, base.avgHr, isBaseline)}</td>`;
         case 'power':
           return `<td>${triple(stats.avgPower, stats.normalizedPower, stats.maxPower)}${deltaCell(stats.avgPower, base.avgPower, isBaseline)}</td>`;
         case 'speed':
         case 'pace':
-          return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
+          return `<td>${escapeHtml(paceSpeedValue(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         case 'paceSpeed': {
           if (activity.sport === 'swimming' && swim) {
-            return `<td>${escapeHtml(fmtSwimPace(swim.avgPace))} <span class="th-sub">/100 m</span>${deltaCell(swim.avgPace, baseSwim?.avgPace, isBaseline)}</td>`;
+            return `<td>${escapeHtml(fmtSwimPace(swim.avgPace))}${deltaCell(swim.avgPace, baseSwim?.avgPace, isBaseline)}</td>`;
           }
-          return `<td>${escapeHtml(fmtPaceOrSpeed(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
+          return `<td>${escapeHtml(paceSpeedValue(stats.avgSpeed, activity.sport))}${deltaCell(stats.avgSpeed, base.avgSpeed, isBaseline)}</td>`;
         }
         case 'vo2max':
           return `<td>${decimal(stats.vo2max)}</td>`;
         case 'elevation':
-          return `<td>${escapeHtml(fmtElevation(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
+          return `<td>${escapeHtml(fmtElevationValue(stats.elevationGain))}${deltaCell(stats.elevationGain, base.elevationGain, isBaseline)}</td>`;
         case 'cadence': {
           const cadence = displayCadence(stats.avgCadence, activity.sport);
           return `<td>${count(cadence)}${deltaCell(cadence, baseCadence, isBaseline)}</td>`;
@@ -15226,6 +16313,60 @@ async function openActivityCompare() {
   );
   win.document.close();
   await renderActivityCompareWindow();
+  win.focus();
+}
+
+let multisportCompareState = null;
+
+async function renderMultisportCompareWindow() {
+  const context = multisportCompareState;
+  if (!context || context.win.closed) return;
+  const selected = context.ids
+    .map((id) => state.activities.find((activity) => activity.id === id))
+    .filter(Boolean);
+  if (!selected.length) return;
+
+  context.win.document.open();
+  context.win.document.write(buildMultisportFocusHtml(selected, {
+    dark: currentTheme() === 'dark',
+    athleteProfile: context.athleteProfile,
+    vo2maxSettings: context.vo2maxSettings,
+  }));
+  context.win.document.close();
+}
+
+async function openMultisportCompare() {
+  let selected = getCompareActivities();
+  if (compareMode(selected) !== 'multisport') {
+    toast('Choose 1–4 multisport activities', 'warn');
+    return;
+  }
+  selected = await ensureFocusActivities(selected);
+  if (!selected) return;
+  const [athleteProfile, settingsData] = await Promise.all([
+    loadAthleteProfile().catch(() => null),
+    loadSettings().catch(() => ({ settings: null })),
+  ]);
+  const vo2maxSettings = settingsData?.settings
+    ? vo2maxOptions(settingsData.settings) : null;
+
+  const win = window.open('', '_blank', 'width=1500,height=950');
+  if (!win) {
+    toast('Allow pop-ups to open the multisport window', 'error');
+    return;
+  }
+  multisportCompareState = {
+    ids: selected.map((activity) => activity.id),
+    win,
+    athleteProfile,
+    vo2maxSettings,
+  };
+  win.document.write(
+    '<!doctype html><title>Multisport</title>'
+    + '<p style="font-family: sans-serif; padding: 24px">Loading activity…</p>',
+  );
+  win.document.close();
+  await renderMultisportCompareWindow();
   win.focus();
 }
 
