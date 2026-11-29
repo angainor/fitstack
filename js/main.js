@@ -499,13 +499,17 @@ function renderVo2maxTrend() {
     tooltip.hidden = true;
     tooltip.innerHTML = '';
   }
+  // A hidden card has no width, which leaves a freshly inserted SVG with a
+  // zero used height in Firefox; lay the card out before replacing its content.
+  const wasHidden = stage.hidden;
+  stage.hidden = false;
+  if (wasHidden) void stage.offsetWidth;
   const running = filteredActivities().filter((activity) => (
     activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
   ));
   const activities = running.filter((activity) => activity.vo2maxActive !== false);
   const data = buildVo2maxTrend(activities);
   if (!data.points.length) {
-    stage.hidden = false;
     box.innerHTML = running.length
       ? '<p class="trend-empty">No active runs are visible in the selected filters'
         + ` (${activities.length} active of ${running.length} runs).`
@@ -641,8 +645,8 @@ function renderVo2maxTrend() {
     + '<span><i class="trend-key trend-key-rolling"></i>30-day average</span>'
     + '</div>';
 
-  stage.hidden = false;
-  box.innerHTML = `<svg class="trend-svg" viewBox="0 0 ${width} ${height}"`
+  box.innerHTML = `<svg class="trend-svg" width="${width}" height="${height}"`
+    + ` viewBox="0 0 ${width} ${height}"`
     + ` role="img" aria-label="VO2max over time with dots and 30-day average">`
     + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
     + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
@@ -658,6 +662,9 @@ function renderVo2maxTrend() {
 
   const svg = box.querySelector('.trend-svg');
   if (svg) {
+    // Commit the new SVG frame now; Firefox can otherwise defer it until a
+    // later reflow (a window resize) even though the markup is already there.
+    void svg.getBoundingClientRect();
     const guideLine = svg.querySelector('.trend-guide-line');
     const guideDot = svg.querySelector('.trend-guide-dot');
     const brush = svg.querySelector('.trend-brush');
@@ -1092,12 +1099,12 @@ function openSelectedCompare() {
 }
 
 function updateStats() {
-  renderVo2maxTrend();
   if (!state.activities.length) {
     updateBaselineSelect();
     els.statsSection.hidden = true;
     if (els.statsHead) els.statsHead.innerHTML = '';
     els.statsBody.innerHTML = '';
+    renderVo2maxTrend();
     return;
   }
   updateBaselineSelect();
@@ -1170,6 +1177,7 @@ function updateStats() {
     }
     els.statsBody.innerHTML = `<tr class="no-matches"><td colspan="${columns.length}">`
       + `${message}</td></tr>`;
+    renderVo2maxTrend();
     return;
   }
 
@@ -1273,6 +1281,7 @@ function updateStats() {
     return `<tr class="${rowClasses}" data-id="${activity.id}">${cells.join('')}</tr>`;
   }).join('');
   syncCompareButton();
+  renderVo2maxTrend();
 }
 
 function chartVisibleIds() {
