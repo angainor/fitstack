@@ -160,7 +160,7 @@ file picker. Server-backed conveniences are unavailable:
   `data/activity-overrides.json`
 - loading files on demand; all selected activities are parsed into memory
 
-### Full local app
+### Full app (Linux)
 
 ```bash
 ./run.sh
@@ -169,6 +169,17 @@ file picker. Server-backed conveniences are unavailable:
 Open <http://127.0.0.1:8000/>. This serves the modular app and the local workout
 and comparison APIs; workouts and saved comparisons are written under
 `workouts/` and `comparisons/`. Requires Python 3.
+
+### Full app (Windows)
+
+Double-click `install-windows.cmd`. It installs a per-user copy under
+`%LOCALAPPDATA%\Programs\FitStack`, checks for Python 3.8+, creates the data
+folders, and adds **FitStack Server** shortcuts to the Start Menu and Desktop.
+Start the shortcut; the runner serves the app at <http://127.0.0.1:8000/> and
+opens the browser. Pass an optional port with `run-windows.cmd 8080`.
+
+No administrator rights are required, but Python 3.8+ must already be installed.
+See [WINDOWS.md](WINDOWS.md) for details.
 
 ## Import activities
 

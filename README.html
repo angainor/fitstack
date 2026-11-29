@@ -235,7 +235,7 @@ files</li>
 <li>loading files on demand; all selected activities are parsed into
 memory</li>
 </ul>
-<h3 id="full-local-app">Full local app</h3>
+<h3 id="full-app-linux">Full app (Linux)</h3>
 <div class="sourceCode" id="cb1"><pre
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./run.sh</span></span></code></pre></div>
 <p>Open <a href="http://127.0.0.1:8000/"
@@ -243,6 +243,16 @@ class="uri">http://127.0.0.1:8000/</a>. This serves the modular app and
 the local workout and comparison APIs; workouts and saved comparisons
 are written under <code>workouts/</code> and <code>comparisons/</code>.
 Requires Python 3.</p>
+<h3 id="full-app-windows">Full app (Windows)</h3>
+<p>Double-click <code>install-windows.cmd</code>. It installs a per-user
+copy under <code>%LOCALAPPDATA%\Programs\FitStack</code>, checks for
+Python 3.8+, creates the data folders, and adds <strong>FitStack
+Server</strong> shortcuts to the Start Menu and Desktop. Start the
+shortcut; the runner serves the app at <a href="http://127.0.0.1:8000/"
+class="uri">http://127.0.0.1:8000/</a> and opens the browser. Pass an
+optional port with <code>run-windows.cmd 8080</code>.</p>
+<p>No administrator rights are required, but Python 3.8+ must already be
+installed. See <a href="WINDOWS.md">WINDOWS.md</a> for details.</p>
 <h2 id="import-activities">Import activities</h2>
 <ul>
 <li>Drag files onto the app, use <strong>Add files</strong>, or use
