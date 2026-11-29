@@ -8184,6 +8184,30 @@ function polylineGapLimit(points) {
   return Math.max(30, gaps[Math.floor(gaps.length / 2)] * 4);
 }
 
+function smoothValues(raw, points, seconds) {
+  if (!seconds || !raw.length || !points.length) {
+    return points.map((point) => point.v);
+  }
+  const half = seconds / 2;
+  const values = new Array(points.length);
+  let left = 0;
+  let right = 0;
+  let sum = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const center = points[index].t;
+    while (right < raw.length && raw[right].t <= center + half) {
+      sum += raw[right].v;
+      right += 1;
+    }
+    while (left < raw.length && raw[left].t < center - half) {
+      sum -= raw[left].v;
+      left += 1;
+    }
+    values[index] = right > left ? sum / (right - left) : points[index].v;
+  }
+  return values;
+}
+
 function buildFocusPlots({
   series = [],
   metrics = [],
@@ -8290,7 +8314,16 @@ function buildFocusPlots({
         const stride = Math.ceil(points.length / MAX_POINTS);
         points = points.filter((_, index) => index % stride === 0 || index === points.length - 1);
       }
-      return { item, raw, points };
+      return {
+        item,
+        raw,
+        points,
+        smooth: {
+          5: smoothValues(raw, points, 5),
+          15: smoothValues(raw, points, 15),
+          30: smoothValues(raw, points, 30),
+        },
+      };
     });
 
     let figureMaxTime = 1;
@@ -8456,6 +8489,18 @@ function buildFocusPlots({
           Number(point.v.toFixed(4)),
           Number.isFinite(point.d) ? Number(point.d.toFixed(1)) : null,
         ]),
+        raw: entry.raw.length > entry.points.length
+          ? entry.raw.map((point) => [
+            Number(point.t.toFixed(2)),
+            Number(point.v.toFixed(4)),
+            Number.isFinite(point.d) ? Number(point.d.toFixed(1)) : null,
+          ])
+          : null,
+        smooth: {
+          5: entry.smooth[5].map((value) => Number(value.toFixed(4))),
+          15: entry.smooth[15].map((value) => Number(value.toFixed(4))),
+          30: entry.smooth[30].map((value) => Number(value.toFixed(4))),
+        },
         statsSamples: entry.item.samples.map((sample) => [
           Number.isFinite(sample.elapsed) ? Number(sample.elapsed.toFixed(2)) : null,
           Number.isFinite(sample.dist) ? Number(sample.dist.toFixed(1)) : null,
@@ -8524,12 +8569,21 @@ function buildFocusPlots({
     + '>Distance</button></span>';
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
+  const smoothingSelect = '<label class="plot-smoothing">'
+    + '<span class="filter-label">Smoothing</span>'
+    + '<select data-plot-smoothing aria-label="Plot smoothing">'
+    + '<option value="0">Raw</option>'
+    + '<option value="5">5 s</option>'
+    + '<option value="15" selected>15 s</option>'
+    + '<option value="30">30 s</option>'
+    + '</select></label>';
 
   return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}">`
     + '<div class="plot-head"><div>'
     + `<h2>${escapeHtml(title)}</h2>`
-    + '<p class="sub">Interval bands follow the table type filters. Drag across a plot to select a range; hover for values; leave a Y box blank for automatic scaling.</p>'
+    + '<p class="sub">Interval bands follow the table type filters. Drag across a plot to select a range; scroll to zoom; double-click to reset; hover for values; leave a Y box blank for automatic scaling.</p>'
     + '</div><div class="plot-controls">' + axisSwitch
+    + smoothingSelect
     + '<span class="filter-label">Plots</span>'
     + `${controls}${overlayToggle}</div></div>`
     + `<div class="plot-legend">${legend}</div>`
@@ -8572,6 +8626,18 @@ function focusPlotCss(colors) {
 .plot-axis-btn.is-active { color:${colors.text}; background:${colors.panel2};
   border-color:${colors.muted}; }
 .plot-axis-btn:disabled { opacity:.4; cursor:default; }
+.plot-smoothing { display:inline-flex; align-items:center; gap:3px;
+  position:relative; white-space:nowrap; }
+.plot-smoothing select { appearance:none; -webkit-appearance:none;
+  box-sizing:border-box; min-width:58px; height:22px; padding:1px 18px 1px 7px;
+  border:1px solid ${colors.border}; border-radius:999px;
+  background:${colors.panel2}; color:${colors.text}; font:inherit;
+  font-size:10px; line-height:1.2; cursor:pointer; }
+.plot-smoothing::after { content:""; position:absolute; right:7px; top:50%;
+  width:0; height:0; border-left:3px solid transparent;
+  border-right:3px solid transparent; border-top:4px solid ${colors.muted};
+  transform:translateY(-1px); pointer-events:none; }
+.plot-smoothing select:focus { outline:1px solid ${colors.text}; outline-offset:1px; }
 .plot-legend { display:flex; gap:14px; flex-wrap:wrap; margin:6px 0 4px;
   color:${colors.muted}; font-size:10px; }
 .plot-swatch { display:inline-block; width:12px; height:3px; border-radius:2px;
@@ -8707,6 +8773,17 @@ function focusPlotScript() {
   let selection = null;
   let drag = null;
   let playbackTime = 0;
+  const plotViews = new Map();
+  const viewKey = (data, useDistance) => (
+    (useDistance ? 'distance' : 'time') + ':' + (useDistance ? data.maxDistance : data.maxTime)
+  );
+  const fullView = (data, useDistance) => ({
+    min: 0,
+    max: useDistance ? data.maxDistance : data.maxTime,
+  });
+  const viewFor = (data, useDistance) => (
+    plotViews.get(viewKey(data, useDistance)) || fullView(data, useDistance)
+  );
   const plotPanel = document.querySelector('.plot-panel');
   const sport = plotPanel?.dataset.sport || 'generic';
   const statsBox = plotPanel?.querySelector('.selection-stats');
@@ -8808,6 +8885,51 @@ function focusPlotScript() {
     (point) => Number.isFinite(point[2]) && point[2] > 0,
   );
 
+  const smoothingSelect = document.querySelector('[data-plot-smoothing]');
+  let smoothing = Number(smoothingSelect?.value) || 0;
+  const smoothingCache = new WeakMap();
+  const smoothPoints = (points, seconds) => {
+    if (!seconds || points.length < 2) return points;
+    const half = seconds / 2;
+    const smoothed = new Array(points.length);
+    let left = 0;
+    let right = 0;
+    let sum = 0;
+    for (let index = 0; index < points.length; index += 1) {
+      const center = points[index][0];
+      while (right < points.length && points[right][0] <= center + half) {
+        sum += points[right][1];
+        right += 1;
+      }
+      while (left < points.length && points[left][0] < center - half) {
+        sum -= points[left][1];
+        left += 1;
+      }
+      const count = right - left;
+      smoothed[index] = [
+        center,
+        count ? sum / count : points[index][1],
+        points[index][2],
+      ];
+    }
+    return smoothed;
+  };
+  const plottedPoints = (series) => {
+    if (!smoothing) return Array.isArray(series.raw) ? series.raw : series.points;
+    const cached = smoothingCache.get(series);
+    if (cached && cached.smoothing === smoothing) return cached.points;
+    const values = series.smooth?.[String(smoothing)];
+    const points = Array.isArray(values)
+      ? series.points.map((point, index) => [
+        point[0],
+        values[index] ?? point[1],
+        point[2],
+      ])
+      : smoothPoints(series.points, smoothing);
+    smoothingCache.set(series, { smoothing, points });
+    return points;
+  };
+
   const plotStates = [];
   for (const figure of document.querySelectorAll('.plot-figure')) {
     const dataEl = figure.querySelector('.plot-data');
@@ -8850,10 +8972,13 @@ function focusPlotScript() {
       const range = max - min || 1;
       const plot = data.plot;
       const useDistance = axisMode === 'distance' && data.maxDistance > 0;
-      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const view = viewFor(data, useDistance);
+      const xMin = view.min;
+      const xMax = view.max;
       const plotWidth = plot.width - plot.left - plot.right;
       const xFor = (value) => (
-        plot.left + (Math.max(0, Math.min(xMax, value)) / xMax) * plotWidth
+        plot.left
+        + ((Math.max(xMin, Math.min(xMax, value)) - xMin) / (xMax - xMin)) * plotWidth
       );
       const yFor = (value) => {
         const y = plot.top + (data.invert
@@ -8893,7 +9018,7 @@ function focusPlotScript() {
           'text-anchor': anchor,
           class: 'plot-axis',
         });
-        const value = xMax * fraction;
+        const value = xMin + (xMax - xMin) * fraction;
         label.textContent = useDistance
           ? formatDistance(value, data.maxDistance)
           : clock(value);
@@ -8941,9 +9066,11 @@ function focusPlotScript() {
       lines.replaceChildren();
       for (const series of data.series) {
         if (useDistance && !hasSeriesDistance(series)) continue;
-        const points = useDistance
-          ? series.points.filter((point) => Number.isFinite(point[2]))
-          : series.points;
+        const smoothed = plottedPoints(series);
+        const points = smoothed.filter((point) => {
+          const x = useDistance ? point[2] : point[0];
+          return Number.isFinite(x) && x >= xMin && x <= xMax;
+        });
         const segments = [];
         let current = [];
         let lastTime = null;
@@ -8994,12 +9121,13 @@ function focusPlotScript() {
       const x = (event.clientX - rect.left) / rect.width * data.plot.width;
       const plotWidth = data.plot.width - data.plot.left - data.plot.right;
       const useDistance = axisMode === 'distance' && data.maxDistance > 0;
-      const xMax = useDistance ? data.maxDistance : data.maxTime;
-      const value = Math.max(0, Math.min(
-        xMax,
-        (x - data.plot.left) / plotWidth * xMax,
+      const view = viewFor(data, useDistance);
+      const value = Math.max(view.min, Math.min(
+        view.max,
+        view.min + ((x - data.plot.left) / plotWidth) * (view.max - view.min),
       ));
-      const px = data.plot.left + (value / xMax) * plotWidth;
+      const px = data.plot.left
+        + ((value - view.min) / (view.max - view.min)) * plotWidth;
       cursor.style.display = '';
       cursor.setAttribute('x1', px.toFixed(1));
       cursor.setAttribute('x2', px.toFixed(1));
@@ -9013,9 +9141,13 @@ function focusPlotScript() {
       tooltip.append(head);
       for (const series of data.series) {
         if (useDistance && !hasSeriesDistance(series)) continue;
-        const points = useDistance
-          ? series.points.filter((point) => Number.isFinite(point[2]))
-          : series.points;
+        const smoothed = plottedPoints(series);
+        const points = smoothed.filter((point) => {
+          const xValue = useDistance ? point[2] : point[0];
+          return Number.isFinite(xValue)
+            && xValue >= view.min
+            && xValue <= view.max;
+        });
         const point = nearest(points, value, useDistance ? 2 : 0);
         if (!point) continue;
         const row = document.createElement('div');
@@ -9051,6 +9183,49 @@ function focusPlotScript() {
       cursor.style.display = 'none';
       tooltip.hidden = true;
     });
+
+    const zoomKey = () => viewKey(data, axisMode === 'distance' && data.maxDistance > 0);
+    const redrawZoomGroup = (key) => {
+      for (const state of plotStates) {
+        const stateUseDistance = axisMode === 'distance' && state.data.maxDistance > 0;
+        if (viewKey(state.data, stateUseDistance) === key) state.render();
+      }
+    };
+    hit.addEventListener('wheel', (event) => {
+      const useDistance = axisMode === 'distance' && data.maxDistance > 0;
+      const fullMax = useDistance ? data.maxDistance : data.maxTime;
+      if (!(fullMax > 0)) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const x = (event.clientX - rect.left) / rect.width * data.plot.width;
+      const left = data.plot.left;
+      const right = data.plot.width - data.plot.right;
+      if (x < left || x > right) return;
+      event.preventDefault();
+      const key = viewKey(data, useDistance);
+      const view = viewFor(data, useDistance);
+      const range = view.max - view.min;
+      if (!(range > 0)) return;
+      const ratio = (x - left) / (right - left);
+      const center = view.min + ratio * range;
+      const factor = Math.exp(event.deltaY * 0.0012);
+      const minRange = Math.min(useDistance ? 0.05 : 10, fullMax);
+      const newRange = Math.max(minRange, Math.min(fullMax, range * factor));
+      if (newRange >= fullMax * 0.999) {
+        plotViews.delete(key);
+      } else {
+        let min = center - ratio * newRange;
+        min = Math.max(0, Math.min(fullMax - newRange, min));
+        plotViews.set(key, { min, max: min + newRange });
+      }
+      redrawZoomGroup(key);
+    }, { passive: false });
+    hit.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      const key = zoomKey();
+      plotViews.delete(key);
+      redrawZoomGroup(key);
+    });
   }
 
   function drawSelection() {
@@ -9061,13 +9236,15 @@ function focusPlotScript() {
       if (!selection || selection.mode !== axisMode) continue;
       const data = state.data;
       const useDistance = axisMode === 'distance' && data.maxDistance > 0;
-      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const view = viewFor(data, useDistance);
       const plotWidth = data.plot.width - data.plot.left - data.plot.right;
-      const start = Math.max(0, Math.min(xMax, Math.min(selection.start, selection.end)));
-      const end = Math.max(0, Math.min(xMax, Math.max(selection.start, selection.end)));
+      const start = Math.max(view.min, Math.min(view.max, Math.min(selection.start, selection.end)));
+      const end = Math.max(view.min, Math.min(view.max, Math.max(selection.start, selection.end)));
       if (!(end > start)) continue;
-      const x1 = data.plot.left + (start / xMax) * plotWidth;
-      const x2 = data.plot.left + (end / xMax) * plotWidth;
+      const x1 = data.plot.left
+        + ((start - view.min) / (view.max - view.min)) * plotWidth;
+      const x2 = data.plot.left
+        + ((end - view.min) / (view.max - view.min)) * plotWidth;
       layer.append(makeSvg('rect', {
         class: 'plot-selection',
         x: x1.toFixed(1),
@@ -9086,10 +9263,12 @@ function focusPlotScript() {
       layer.replaceChildren();
       const data = state.data;
       const useDistance = axisMode === 'distance' && data.maxDistance > 0;
-      const xMax = useDistance ? data.maxDistance : data.maxTime;
+      const view = viewFor(data, useDistance);
       const plotWidth = data.plot.width - data.plot.left - data.plot.right;
       const xFor = (value) => (
-        data.plot.left + (Math.max(0, Math.min(xMax, value)) / xMax) * plotWidth
+        data.plot.left
+        + ((Math.max(view.min, Math.min(view.max, value)) - view.min)
+          / (view.max - view.min)) * plotWidth
       );
       for (const series of data.series) {
         if (useDistance && !hasSeriesDistance(series)) continue;
@@ -9102,6 +9281,7 @@ function focusPlotScript() {
           value = distanceAt(series, time);
           if (!Number.isFinite(value)) continue;
         }
+        if (value < view.min || value > view.max) continue;
         const x = xFor(value).toFixed(1);
         layer.append(makeSvg('line', {
           class: 'plot-playback-line',
@@ -9290,10 +9470,13 @@ function focusPlotScript() {
     if (!rect.width) return 0;
     const data = state.data;
     const useDistance = axisMode === 'distance' && data.maxDistance > 0;
-    const xMax = useDistance ? data.maxDistance : data.maxTime;
+    const view = viewFor(data, useDistance);
     const plotWidth = data.plot.width - data.plot.left - data.plot.right;
     const x = (event.clientX - rect.left) / rect.width * data.plot.width;
-    return Math.max(0, Math.min(xMax, (x - data.plot.left) / plotWidth * xMax));
+    return Math.max(view.min, Math.min(
+      view.max,
+      view.min + ((x - data.plot.left) / plotWidth) * (view.max - view.min),
+    ));
   };
   const emitSelection = () => {
     let detail = null;
@@ -9359,6 +9542,7 @@ function focusPlotScript() {
     axisMode = mode;
     selection = null;
     drag = null;
+    plotViews.clear();
     if (statsBox) statsBox.hidden = true;
     for (const button of axisButtons) {
       const active = button.dataset.plotAxis === mode;
@@ -9371,6 +9555,13 @@ function focusPlotScript() {
   axisButtons.forEach((button) => {
     button.addEventListener('click', () => setAxis(button.dataset.plotAxis));
   });
+
+  if (smoothingSelect) {
+    smoothingSelect.addEventListener('change', () => {
+      smoothing = Number(smoothingSelect.value) || 0;
+      for (const state of plotStates) state.render();
+    });
+  }
 })();
 `;
 }
