@@ -1063,7 +1063,8 @@ button {
 }
 
 .baseline-tag,
-.hidden-tag {
+.hidden-tag,
+.override-tag {
   font-size: 8.5px;
   line-height: 1.1;
   text-transform: uppercase;
@@ -1082,6 +1083,12 @@ button {
 .hidden-tag {
   color: var(--muted);
   border-color: var(--border-strong);
+}
+
+.override-tag {
+  color: #f0c36a;
+  border-color: rgba(240, 195, 106, 0.4);
+  background: rgba(240, 195, 106, 0.1);
 }
 
 .stat-delta {
@@ -2101,6 +2108,12 @@ button {
   color: #1d4ed8;
   border-color: rgba(37, 99, 235, 0.35);
   background: rgba(37, 99, 235, 0.08);
+}
+
+[data-theme="light"] .override-tag {
+  color: #805600;
+  border-color: rgba(128, 86, 0, 0.35);
+  background: rgba(128, 86, 0, 0.08);
 }
 
 [data-theme="light"] .filter-input {

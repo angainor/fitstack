@@ -384,9 +384,9 @@ def normalize_comparison(payload: object) -> dict:
     if isinstance(smoothing, bool) or not isinstance(smoothing, (int, float)):
         smoothing = 0
     smoothing = max(0, min(3600, int(smoothing)))
-    x_mode = options.get("xMode", "time")
+    x_mode = options.get("xMode", "distance")
     if x_mode not in ("time", "distance"):
-        x_mode = "time"
+        x_mode = "distance"
 
     return {
         "name": name,

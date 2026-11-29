@@ -8,7 +8,7 @@ import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
 import { activityVo2max } from './vo2max.js';
 import { buildVo2maxTrend } from './vo2max-trend.js';
 import { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } from './settings.js';
-import { loadActivityOverrides, applyActivityOverride } from './activity-overrides.js';
+import { loadActivityOverrides, applyActivityOverride, activityOverride } from './activity-overrides.js';
 import { deviceLabel } from './device.js';
 import { OverlayChart, METRICS } from './chart.js';
 import { buildSwimGroups, buildSwimSummary, isSwimActivity } from './swim.js';
@@ -1217,6 +1217,9 @@ function updateStats() {
             </span>
             <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))}
               ${isBaseline ? '<span class="baseline-tag">baseline</span>' : ''}
+              ${activityOverride(activity)
+                ? '<span class="override-tag" title="VO2max or distance override">override</span>'
+                : ''}
               ${hidden ? '<span class="hidden-tag">hidden</span>' : ''}
             </span>
           </td>`;

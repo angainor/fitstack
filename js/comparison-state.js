@@ -105,7 +105,10 @@ export function resolveComparisonSnapshot(snapshot, activities) {
     compareIds: mapKeys(snapshot.compare).slice(0, 4),
     baselineId,
     options: {
-      xMode: options.xMode === 'time' ? 'time' : 'distance',
+      // Snapshots saved before the Distance default carry xMode 'time'; a
+      // restore always opens on Distance and leaves Time to the no-distance
+      // fallback in the main page.
+      xMode: 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options.smoothing))
         ? Number(options.smoothing) : 15,
       metrics,

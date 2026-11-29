@@ -1088,7 +1088,8 @@ button {
 }
 
 .baseline-tag,
-.hidden-tag {
+.hidden-tag,
+.override-tag {
   font-size: 8.5px;
   line-height: 1.1;
   text-transform: uppercase;
@@ -1107,6 +1108,12 @@ button {
 .hidden-tag {
   color: var(--muted);
   border-color: var(--border-strong);
+}
+
+.override-tag {
+  color: #f0c36a;
+  border-color: rgba(240, 195, 106, 0.4);
+  background: rgba(240, 195, 106, 0.1);
 }
 
 .stat-delta {
@@ -2126,6 +2133,12 @@ button {
   color: #1d4ed8;
   border-color: rgba(37, 99, 235, 0.35);
   background: rgba(37, 99, 235, 0.08);
+}
+
+[data-theme="light"] .override-tag {
+  color: #805600;
+  border-color: rgba(128, 86, 0, 0.35);
+  background: rgba(128, 86, 0, 0.08);
 }
 
 [data-theme="light"] .filter-input {
@@ -14978,7 +14991,10 @@ function resolveComparisonSnapshot(snapshot, activities) {
     compareIds: mapKeys(snapshot.compare).slice(0, 4),
     baselineId,
     options: {
-      xMode: options.xMode === 'time' ? 'time' : 'distance',
+      // Snapshots saved before the Distance default carry xMode 'time'; a
+      // restore always opens on Distance and leaves Time to the no-distance
+      // fallback in the main page.
+      xMode: 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options.smoothing))
         ? Number(options.smoothing) : 15,
       metrics,
@@ -15061,7 +15077,7 @@ const { loadAthleteProfile, maxHrAt } = __mod_js_athlete_profile_js;
 const { activityVo2max } = __mod_js_vo2max_js;
 const { buildVo2maxTrend } = __mod_js_vo2max_trend_js;
 const { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } = __mod_js_settings_js;
-const { loadActivityOverrides, applyActivityOverride } = __mod_js_activity_overrides_js;
+const { loadActivityOverrides, applyActivityOverride, activityOverride } = __mod_js_activity_overrides_js;
 const { deviceLabel } = __mod_js_device_js;
 const { OverlayChart, METRICS } = __mod_js_chart_js;
 const { buildSwimGroups, buildSwimSummary, isSwimActivity } = __mod_js_swim_js;
@@ -16271,6 +16287,9 @@ function updateStats() {
             </span>
             <span class="stat-sport">${escapeHtml(activityTypeLabel(activity))}
               ${isBaseline ? '<span class="baseline-tag">baseline</span>' : ''}
+              ${activityOverride(activity)
+                ? '<span class="override-tag" title="VO2max or distance override">override</span>'
+                : ''}
               ${hidden ? '<span class="hidden-tag">hidden</span>' : ''}
             </span>
           </td>`;

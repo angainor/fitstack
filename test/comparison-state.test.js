@@ -48,6 +48,22 @@ test('comparison state: distance is the default x-axis mode', () => {
   );
 });
 
+test('comparison state: a saved time axis restores as distance', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities,
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { xMode: 'time', smoothing: 30, metrics: new Set(['hr']) },
+  });
+
+  assert.equal(snapshot.options.xMode, 'time');
+  assert.equal(
+    resolveComparisonSnapshot(snapshot, activities).options.xMode,
+    'distance',
+  );
+});
+
 test('comparison state: 15 s smoothing is the default', () => {
   const snapshot = buildComparisonSnapshot({
     activities,
@@ -70,7 +86,7 @@ test('comparison state: restore reports missing files and maps ids', () => {
     visible: new Set(['b']),
     compareSelection: new Set(['a', 'b']),
     baselineId: 'b',
-    options: { xMode: 'time', smoothing: 5, metrics: new Set(['hr']) },
+    options: { xMode: 'distance', smoothing: 5, metrics: new Set(['hr']) },
   });
 
   const resolved = resolveComparisonSnapshot(snapshot, activities);
@@ -79,7 +95,7 @@ test('comparison state: restore reports missing files and maps ids', () => {
   assert.deepEqual(resolved.compareIds, ['a', 'b']);
   assert.equal(resolved.baselineId, 'b');
   assert.deepEqual(resolved.options, {
-    xMode: 'time', smoothing: 5, metrics: ['hr'],
+    xMode: 'distance', smoothing: 5, metrics: ['hr'],
   });
 
   const partial = resolveComparisonSnapshot(snapshot, [activities[0]]);
