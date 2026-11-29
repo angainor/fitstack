@@ -1,4 +1,4 @@
-import { sportLabel } from './model.js';
+import { cleanActivityName, sportLabel } from './model.js';
 import { buildSwimSummary } from './swim.js';
 
 // Small, JSON-safe view of an activity for the main table. Full samples and
@@ -40,7 +40,7 @@ export function activityFromSummary(entry, id = `summary:${entry.key}`) {
     sourceName: entry.key,
     archiveName: null,
     fileId: summary.fileId || null,
-    name: entry.name || summary.name || entry.key,
+    name: cleanActivityName(entry.name || summary.name || entry.key),
     sport,
     sportLabel: summary.sportLabel || (sport ? sportLabel(sport) : ''),
     date: summary.date || null,

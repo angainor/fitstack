@@ -113,12 +113,18 @@ export function isRunLike(sport) {
 
 /** Strip sync filename date/time, underscores and a trailing Garmin ID. */
 export function cleanActivityName(value) {
-  return String(value || '')
+  const cleaned = String(value || '')
     .replace(/^\d{4}-\d{2}-\d{2}(?:_\d{4})?_/, '')
     .replace(/_\d{8,}$/, '')
     .replaceAll('_', ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return cleaned.replace(/\S+/g, (word) => {
+    if (/[A-Z]/.test(word)) return word;
+    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
+      prefix + letter.toUpperCase()
+    ));
+  });
 }
 
 function basename(path) {

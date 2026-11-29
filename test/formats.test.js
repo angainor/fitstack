@@ -51,7 +51,7 @@ test('GPX: extension channels and GPS distance fallback', async () => {
 
   const activity = normalizeActivity(parsed, { sourceName: 'ride.gpx' });
   assert.equal(activity.sport, 'cycling');
-  assert.equal(activity.name, 'Fjell test ride');
+  assert.equal(activity.name, 'Fjell Test Ride');
   assert.equal(activity.distanceSource, 'gps');
   assert.ok(activity.stats.distance > 880 && activity.stats.distance < 900);
   assert.ok(activity.stats.avgSpeed > 7 && activity.stats.avgSpeed < 8);

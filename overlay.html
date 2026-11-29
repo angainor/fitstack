@@ -4298,12 +4298,18 @@ function isRunLike(sport) {
 
 /** Strip sync filename date/time, underscores and a trailing Garmin ID. */
 function cleanActivityName(value) {
-  return String(value || '')
+  const cleaned = String(value || '')
     .replace(/^\d{4}-\d{2}-\d{2}(?:_\d{4})?_/, '')
     .replace(/_\d{8,}$/, '')
     .replaceAll('_', ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return cleaned.replace(/\S+/g, (word) => {
+    if (/[A-Z]/.test(word)) return word;
+    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
+      prefix + letter.toUpperCase()
+    ));
+  });
 }
 
 function basename(path) {
@@ -14598,7 +14604,7 @@ async function fetchActivityFile(fileId) {
 return { fetchComparisons, fetchComparison, saveComparison, lookupActivityFiles, deleteComparison, cacheActivityFile, fetchActivityFile };
 })();
 const __mod_js_activity_summary_js = (() => {
-const { sportLabel } = __mod_js_model_js;
+const { cleanActivityName, sportLabel } = __mod_js_model_js;
 const { buildSwimSummary } = __mod_js_swim_js;
 
 
@@ -14641,7 +14647,7 @@ function activityFromSummary(entry, id = `summary:${entry.key}`) {
     sourceName: entry.key,
     archiveName: null,
     fileId: summary.fileId || null,
-    name: entry.name || summary.name || entry.key,
+    name: cleanActivityName(entry.name || summary.name || entry.key),
     sport,
     sportLabel: summary.sportLabel || (sport ? sportLabel(sport) : ''),
     date: summary.date || null,
