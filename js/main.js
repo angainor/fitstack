@@ -1328,7 +1328,7 @@ function updateVisibilityToggle() {
   const allHidden = total > 0 && state.activities.every(
     (activity) => !state.visible.has(activity.id),
   );
-  els.hideAll.disabled = total === 0;
+  els.hideAll.disabled = total === 0 || state.busy;
   els.hideAll.textContent = allHidden ? 'Show all' : 'Hide all';
 }
 
@@ -1827,8 +1827,20 @@ async function applyAllActivityOverrides() {
     loadAthleteProfile().catch(() => null),
     loadSettings(),
   ]);
+  const options = vo2maxOptions(settings);
   for (const activity of state.activities) {
     applyLoadedOverride(activity, athleteProfile, settings);
+    if (activity.sport !== 'running') continue;
+    const value = activityVo2max(
+      activity,
+      maxHrAt(athleteProfile, activity.date),
+      options,
+    );
+    if (Number.isFinite(value)) {
+      activity.stats = activity.stats || {};
+      activity.stats.vo2max = value;
+    }
+    if (activity.summary) activity.summary = buildActivitySummary(activity);
   }
 }
 
@@ -2918,6 +2930,9 @@ async function ensureFocusActivities(activities) {
 
   state.busy = true;
   setComparisonButtons();
+  setProgress(`Preparing ${missing.length} activity detail file(s)…`);
+  updateVisibilityToggle();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   try {
     let index = 0;
     for (const activity of missing) {
@@ -2960,6 +2975,11 @@ async function ensureFocusActivities(activities) {
       full.cache = activity.cache || null;
       full.summary = activity.summary || null;
       full.detailLoaded = true;
+      full.vo2maxActive = activity.vo2maxActive;
+      if (Number.isFinite(activity.stats?.vo2max)) {
+        full.stats = full.stats || {};
+        full.stats.vo2max = activity.stats.vo2max;
+      }
       // Keep the row/chart styling assigned when the summary was added.
       full.color = activity.color;
       full.colorIndex = activity.colorIndex;
@@ -2980,6 +3000,7 @@ async function ensureFocusActivities(activities) {
     state.busy = false;
     setProgress('');
     setComparisonButtons();
+    updateVisibilityToggle();
   }
 }
 
@@ -3029,6 +3050,7 @@ async function loadSelectedComparison() {
     state.busy = false;
     setProgress('');
     setComparisonButtons();
+    updateVisibilityToggle();
   }
 }
 
@@ -3108,24 +3130,38 @@ function bindEvents() {
     input.addEventListener('input', renderVo2maxTrend);
     input.addEventListener('change', renderVo2maxTrend);
   }
-  els.hideAll.addEventListener('click', () => {
-    if (!state.activities.length) return;
+  els.hideAll.addEventListener('click', async () => {
+    if (!state.activities.length || state.busy) return;
     const allHidden = state.activities.every(
       (activity) => !state.visible.has(activity.id),
     );
-    state.visible = allHidden
-      ? new Set(
-        state.activities
-          .filter((activity) => activity.detailLoaded)
-          .map((activity) => activity.id),
-      )
-      : new Set();
-    if (allHidden && state.visible.size < state.activities.length) {
-      toast('Showing loaded activities; use the eye to load the others.', 'info');
+    if (!allHidden) {
+      state.visible = new Set();
+      updateMetricAvailability();
+      updateStats();
+      applyChartVisibility();
+      updateSwim();
+      updateRun();
+      updateVisibilityToggle();
+      return;
     }
+
+    const targets = filteredActivities();
+    if (!targets.length) return;
+    if (targets.some((activity) => !activity.detailLoaded)) {
+      els.hideAll.disabled = true;
+      try {
+        const loaded = await ensureFocusActivities(targets);
+        if (!loaded) return;
+      } finally {
+        updateVisibilityToggle();
+      }
+    }
+
+    state.visible = new Set(targets.map((activity) => activity.id));
     updateMetricAvailability();
     updateStats();
-    applyChartVisibility();
+    applyChartVisibility({ resetView: true });
     updateSwim();
     updateRun();
     updateVisibilityToggle();

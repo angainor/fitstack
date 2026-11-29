@@ -146,6 +146,9 @@ button {
 }
 
 .progress {
+  display: inline-block;
+  flex: 0 0 260px;
+  width: 260px;
   font-size: 11.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -153,6 +156,10 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.progress:empty {
+  display: none;
 }
 
 .progress:not(:empty)::before {
@@ -1048,14 +1055,17 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 15px;
   margin-top: 2px;
   color: var(--muted);
   font-size: 10px;
+  white-space: nowrap;
 }
 
 .baseline-tag,
 .hidden-tag {
   font-size: 8.5px;
+  line-height: 1.1;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 1px 5px;
