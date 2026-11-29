@@ -32,6 +32,38 @@ test('comparison state: snapshot keeps activity keys and view state', () => {
   });
 });
 
+test('comparison state: distance is the default x-axis mode', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities,
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { smoothing: 0, metrics: new Set(['hr']) },
+  });
+
+  assert.equal(snapshot.options.xMode, 'distance');
+  assert.equal(
+    resolveComparisonSnapshot(snapshot, activities).options.xMode,
+    'distance',
+  );
+});
+
+test('comparison state: 15 s smoothing is the default', () => {
+  const snapshot = buildComparisonSnapshot({
+    activities,
+    visible: new Set(['a']),
+    compareSelection: new Set(['a']),
+    baselineId: 'a',
+    options: { metrics: new Set(['hr']) },
+  });
+
+  assert.equal(snapshot.options.smoothing, 15);
+  assert.equal(
+    resolveComparisonSnapshot(snapshot, activities).options.smoothing,
+    15,
+  );
+});
+
 test('comparison state: restore reports missing files and maps ids', () => {
   const snapshot = buildComparisonSnapshot({
     activities,

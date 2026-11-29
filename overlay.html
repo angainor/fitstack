@@ -2885,10 +2885,10 @@ body.is-settings-open {
             <div class="control control-axis">
               <span class="setting-label">X-axis</span>
               <div class="segmented" role="group" aria-label="X-axis">
-                <button id="x-time" class="seg-btn is-active" type="button" data-mode="time"
-                  aria-pressed="true">Elapsed time</button>
-                <button id="x-distance" class="seg-btn" type="button" data-mode="distance"
-                  aria-pressed="false">Distance</button>
+                <button id="x-time" class="seg-btn" type="button" data-mode="time"
+                  aria-pressed="false">Elapsed time</button>
+                <button id="x-distance" class="seg-btn is-active" type="button" data-mode="distance"
+                  aria-pressed="true">Distance</button>
               </div>
             </div>
 
@@ -2897,7 +2897,7 @@ body.is-settings-open {
               <select id="smoothing" class="select">
                 <option value="0">Raw</option>
                 <option value="5">5 s average</option>
-                <option value="15">15 s average</option>
+                <option value="15" selected>15 s average</option>
                 <option value="30">30 s average</option>
               </select>
             </div>
@@ -6565,8 +6565,8 @@ class OverlayChart {
     this.activities = [];
     this.visibleIds = new Set();
     this.options = {
-      xMode: 'time',
-      smoothing: 0,
+      xMode: 'distance',
+      smoothing: 15,
       metrics: new Set(METRICS.map((metric) => metric.key)),
     };
     this.paceMode = false;
@@ -8563,10 +8563,9 @@ function buildFocusPlots({
   }).join('');
   const axisSwitch = '<span class="plot-axis-switch" role="group" aria-label="Plot x-axis">'
     + '<span class="filter-label">X-axis</span>'
-    + '<button type="button" class="plot-axis-btn is-active" data-plot-axis="time" aria-pressed="true">Elapsed time</button>'
-    + '<button type="button" class="plot-axis-btn" data-plot-axis="distance" aria-pressed="false"'
-    + `${hasDistance ? '' : ' disabled title="No distance samples"'}`
-    + '>Distance</button></span>';
+    + `<button type="button" class="plot-axis-btn${hasDistance ? '' : ' is-active'}" data-plot-axis="time" aria-pressed="${hasDistance ? 'false' : 'true'}">Elapsed time</button>`
+    + `<button type="button" class="plot-axis-btn${hasDistance ? ' is-active' : ''}" data-plot-axis="distance" aria-pressed="${hasDistance ? 'true' : 'false'}"`
+    + `${hasDistance ? '' : ' disabled title="No distance samples"'}>Distance</button></span>`;
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
   const smoothingSelect = '<label class="plot-smoothing">'
@@ -8769,7 +8768,8 @@ function focusPlotScript() {
     applyOverlays();
   }
 
-  let axisMode = 'time';
+  const distanceAxisButton = document.querySelector('[data-plot-axis="distance"]');
+  let axisMode = distanceAxisButton && !distanceAxisButton.disabled ? 'distance' : 'time';
   let selection = null;
   let drag = null;
   let playbackTime = 0;
@@ -14904,9 +14904,9 @@ function buildComparisonSnapshot({
     compare: keysFor(compareSelection).slice(0, 4),
     baseline: keyById.get(baselineId) || null,
     options: {
-      xMode: options?.xMode === 'distance' ? 'distance' : 'time',
+      xMode: options?.xMode === 'time' ? 'time' : 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options?.smoothing))
-        ? Number(options.smoothing) : 0,
+        ? Number(options.smoothing) : 15,
       metrics: [...(options?.metrics || [])].filter((key) => typeof key === 'string'),
     },
   };
@@ -14941,8 +14941,8 @@ function resolveComparisonSnapshot(snapshot, activities) {
       compareIds: [],
       baselineId: null,
       options: {
-        xMode: 'time',
-        smoothing: 0,
+        xMode: 'distance',
+        smoothing: 15,
         metrics: [],
       },
     };
@@ -14968,9 +14968,9 @@ function resolveComparisonSnapshot(snapshot, activities) {
     compareIds: mapKeys(snapshot.compare).slice(0, 4),
     baselineId,
     options: {
-      xMode: options.xMode === 'distance' ? 'distance' : 'time',
+      xMode: options.xMode === 'time' ? 'time' : 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options.smoothing))
-        ? Number(options.smoothing) : 0,
+        ? Number(options.smoothing) : 15,
       metrics,
     },
   };
@@ -15172,8 +15172,8 @@ const state = {
   compareSelection: new Set(),
   runSelection: new Set(),
   options: {
-    xMode: 'time',
-    smoothing: 0,
+    xMode: 'distance',
+    smoothing: 15,
     metrics: new Set(METRICS.map((metric) => metric.key)),
   },
   busy: false,
@@ -15377,7 +15377,7 @@ function updateMetricAvailability() {
 
   const distanceAvailable = hasVisibleDistance();
   els.xDistance.disabled = !distanceAvailable;
-  if (!distanceAvailable && state.options.xMode === 'distance') {
+  if (!distanceAvailable && state.options.xMode === 'distance' && state.visible.size > 0) {
     setXMode('time', { silent: true });
   }
 }

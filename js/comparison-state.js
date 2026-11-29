@@ -41,9 +41,9 @@ export function buildComparisonSnapshot({
     compare: keysFor(compareSelection).slice(0, 4),
     baseline: keyById.get(baselineId) || null,
     options: {
-      xMode: options?.xMode === 'distance' ? 'distance' : 'time',
+      xMode: options?.xMode === 'time' ? 'time' : 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options?.smoothing))
-        ? Number(options.smoothing) : 0,
+        ? Number(options.smoothing) : 15,
       metrics: [...(options?.metrics || [])].filter((key) => typeof key === 'string'),
     },
   };
@@ -78,8 +78,8 @@ export function resolveComparisonSnapshot(snapshot, activities) {
       compareIds: [],
       baselineId: null,
       options: {
-        xMode: 'time',
-        smoothing: 0,
+        xMode: 'distance',
+        smoothing: 15,
         metrics: [],
       },
     };
@@ -105,9 +105,9 @@ export function resolveComparisonSnapshot(snapshot, activities) {
     compareIds: mapKeys(snapshot.compare).slice(0, 4),
     baselineId,
     options: {
-      xMode: options.xMode === 'distance' ? 'distance' : 'time',
+      xMode: options.xMode === 'time' ? 'time' : 'distance',
       smoothing: [0, 5, 15, 30].includes(Number(options.smoothing))
-        ? Number(options.smoothing) : 0,
+        ? Number(options.smoothing) : 15,
       metrics,
     },
   };

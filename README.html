@@ -78,10 +78,25 @@ code {
 <body>
 <h1 id="fitstack-sports-activity-comparison">FitStack — sports activity
 comparison</h1>
-<p>FitStack is a local-first browser app for comparing sports activities
-on one shared timeline. Load several rides, runs or swims and compare
-heart rate, power, pace/speed, cadence, elevation, temperature and
-intervals side by side.</p>
+<p>FitStack is a local browser app for comparing sports activities on
+one shared timeline. Load several rides, runs or swims and compare heart
+rate, power, pace/speed, cadence, elevation, temperature and intervals
+side by side.</p>
+<p>The aim is simplicity, responsiveness, and the ability to look at
+your data the way you want.</p>
+<h2 id="contents">Contents</h2>
+<ul>
+<li><a href="#goals">Goals</a></li>
+<li><a href="#main-features">Main features</a></li>
+<li><a href="#highlights">Highlights</a></li>
+<li><a href="#vo2max-estimation">VO2max estimation</a></li>
+<li><a href="#how-to-run">How to start</a></li>
+<li><a href="#import-activities">Import activities</a></li>
+<li><a href="#import-workouts">Import workouts</a></li>
+<li><a href="#saved-comparisons-server-only">Saved comparisons</a></li>
+<li><a href="#cli">CLI</a></li>
+<li><a href="#notes">Notes</a></li>
+</ul>
 <h2 id="goals">Goals</h2>
 <ul>
 <li>Put multiple activities on one time or distance axis.</li>
@@ -93,6 +108,9 @@ is only needed for the optional local server, workout files and
 sync.</li>
 <li>Data analysis flexibility: show only data you need, set axis extents
 as you want.</li>
+<li>Load 1000+ activities, search and filter them quickly by type / name
+/ distance etc.</li>
+<li>Responsive interaction with 1000+ activities.</li>
 </ul>
 <h2 id="main-features">Main features</h2>
 <ul>
@@ -103,57 +121,120 @@ cadence, elevation and temperature.</li>
 <li>Elapsed-time or distance X-axis, smoothing, zoom/pan, hover readout
 and per-plot Y min/max boxes.</li>
 <li>Searchable, sortable activity table with discipline-aware columns,
-range filters, baseline deltas, visibility/remove controls and compare
-checkboxes.</li>
-<li>Focus windows for 2–4 runs, swims or bikes: laps/sets/workout
-intervals, type/column filters, summaries, route maps for runs, bikes
-and open-water swims, plus interval plots.</li>
+range filters, baseline deltas, visibility/remove controls.</li>
+<li>Focus windows for 1–4 runs, swims or bikes: colored and named
+laps/sets/workout intervals, type/column filters, summaries, route maps
+for runs, bikes and open-water swims, plus interval-aware plots.</li>
+<li>Statistics for selected parts of the activity: compare how you did
+on the same climb on different occasions.</li>
+<li>Total statistics for all loaded activities: time, distance,
+elevation gained</li>
+<li>Your file does not have info about workout structure? No problem!
+Attach workout meta-information to your activities and enable structured
+workout analysis</li>
 <li>Workout editor with time or distance intervals, mixed repeats, local
 JSON storage and attachment to bikes, runs and swims.</li>
 <li>Saved comparisons (server only): store the loaded activity set, eye
 visibility, compare checkboxes, baseline and chart options for later
 reload.</li>
+<li>VO2 max estimation from run activities.</li>
+<li>Activity overrides: modify activity distance, or turn off selected
+activities for VO2max estimation.</li>
+<li>Cache activity statistics for fast loading of saved activity sets.
+This allows really fast work with 1000+ activities.</li>
 <li>Dark/light theme.</li>
 <li>Optional activity sync CLI.</li>
 </ul>
-<h2 id="screenshots">Screenshots</h2>
-<p>The screenshots are from the built-in demo comparison. On GitHub,
-each paired shot follows your light/dark theme automatically; the local
-<code>README.html</code> preview adds a manual Dark/Light switch.</p>
-<div class="figure-switch" role="group" aria-label="Screenshot theme">
-  <span>Theme</span>
-  <button type="button" data-figure-theme="dark" aria-pressed="true">Dark</button>
-  <button type="button" data-figure-theme="light" aria-pressed="false">Light</button>
-</div>
-<figure class="readme-figure">
-<img data-dark="doc/main_dark.png" data-light="doc/main_light.png" src="doc/main_light.png" alt="FitStack main window comparing two 8x1 km runs: saved comparison bar, baseline deltas, filters and synchronized heart-rate, pace and cadence charts.">
-<figcaption><strong>Main window.</strong> Saved comparisons, baseline deltas,
-name/distance/power filters, and stacked metric panels sharing one
-distance axis.</figcaption>
-</figure>
-<figure class="readme-figure">
-<img data-dark="doc/focus_dark.png" data-light="doc/focus_light.png" src="doc/focus_light.png" alt="Run comparison focus window with interval-colored plots and a shared lap table listing one row per run per lap, with date, type, pace, heart rate, cadence and stride.">
-<figcaption><strong>Run focus window.</strong> Interval bands are colored by
-type, and the shared interval table puts each run’s lap on its own row with
-a date column. The separate Summary below follows the visible interval
-types.</figcaption>
-</figure>
-<figure class="readme-figure">
-<img data-dark="doc/focus_overview_dark.png" data-light="doc/focus_overview_light.png" src="doc/focus_overview_light.png" alt="Bike comparison overview with per-ride summary cards and a shared route playback map.">
-<figcaption><strong>Comparison overview.</strong> Per-activity summary cards and
-route playback; the longest route sets the shared timeline.</figcaption>
-</figure>
-<figure class="readme-figure">
-<img data-dark="doc/focus_filtered_dark.png" data-light="doc/focus_filtered_light.png" src="doc/focus_filtered_light.png" alt="Run comparison filtered to Run intervals only, with matching plot bands, lap-table rows and a Summary table.">
-<figcaption><strong>Interval filters.</strong> Unchecking warm-up, recovery and
-cool-down leaves only the Run reps; the plots, lap table and Summary follow
-the visible types.</figcaption>
-</figure>
-<h2 id="how-to-run">How to run</h2>
+<h2 id="highlights">Highlights</h2>
+<p>The screenshots in this section are from example real activities. On
+GitHub, each paired shot follows your light/dark theme automatically;
+the local <code>README.html</code> preview adds a manual Dark/Light
+switch.</p>
+<p><strong>Main window.</strong> Saved comparisons, total loaded
+activity summary, baseline deltas, name/distance/power filters, stacked
+metric plots sharing one distance axis.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/main_dark.png">
+<img src="doc/main_light.png" alt="FitStack main window: saved comparison bar, total loaded activity summary, baseline deltas, filters and synchronized.">
+</picture></p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/main_dark_charts.png">
+<img src="doc/main_light_charts.png" alt="FitStack main window: heart-rate, pace and cadence charts for some chosen activities.">
+</picture></p>
+<p><strong>Run focus window.</strong> Interval bands are colored by
+type, and the shared interval table puts each run’s lap on its own row
+with a date column. The separate Summary below follows the visible
+interval types.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/focus_dark.png">
+<img src="doc/focus_light.png" alt="Run comparison focus window with interval-colored plots and a shared lap table listing one row per run per lap, with date, type, pace, heart rate, cadence and stride.">
+</picture></p>
+<p><strong>Comparison overview.</strong> Per-activity summary cards and
+route playback; the longest route sets the shared timeline.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/focus_overview_dark.png">
+<img src="doc/focus_overview_light.png" alt="Bike comparison overview with per-ride summary cards and a shared route playback map.">
+</picture></p>
+<p><strong>Interval filters.</strong> Unchecking warm-up, recovery and
+cool-down leaves only the Run reps; the plots, lap table and Summary
+follow the visible types.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/focus_filtered_dark.png">
+<img src="doc/focus_filtered_light.png" alt="Run comparison filtered to Run intervals only, with matching plot bands, lap-table rows and a Summary table.">
+</picture></p>
+<p><strong>Selection stats.</strong> Drag across any focus plot to
+select one shared range; the table below reports each activity’s date,
+distance, time, pace or speed, heart rate, power, cadence, elevation
+gain and stride where available.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/selection_stats_dark.png">
+<img src="doc/selection_stats_light.png" alt="Focus-window elevation plot with a drag-selected range and a Selection stats table showing activity, date and bike metrics.">
+</picture></p>
+<p><strong>Workouts.</strong> Define intervals by time or distance,
+group them into repeats, and attach a saved workout to a run, bike or
+swim in its focus window.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/workouts_dark.png">
+<img src="doc/workouts_light.png" alt="FitStack Workouts editor with reusable intervals and repeat groups.">
+</picture></p>
+<h2 id="vo2max-estimation">VO2max estimation</h2>
+<p>FitStack estimates an effective running VO2max from pace and average
+heart rate, using the dated max-HR history from the Athlete page. The
+Settings window can apply an optional elevation correction to the
+distance and a display factor to scale the result. The value appears for
+runs in the activity table and run focus tables; the main page shows a
+Running VO2max trend with one dot per run and the 30-day
+duration-weighted average.</p>
+<p>The pace-to-oxygen-cost part follows the Daniels–Gilbert running
+equation; see <a
+href="https://www.simpsonassociatesinc.com/runningmath1.htm">The
+Daniels/Gilbert Formula</a> and Jack Daniels and Jimmy Gilbert’s
+<em>Oxygen Power</em> tables. The heart-rate scaling is the
+effective-VO2max adjustment FitStack applies on top.</p>
+<p><strong>Running VO2max trend.</strong> Illustrative trend with
+synthetic data: one dot per run matching the table filters, with the
+30-day duration-weighted average; hover a run for its VO2max and the
+current average.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="doc/vo2max_example_dark.svg">
+<img src="doc/vo2max_example_light.svg" alt="Illustrative Running VO2max trend with one dot per run and a 30-day duration-weighted average; the dark preview also shows a sample hover readout.">
+</picture></p>
+<h2 id="how-to-start">How to start</h2>
 <h3 id="basic-app-no-server">Basic app — no server</h3>
 <p>Open <code>overlay.html</code> in a browser (double-click it).
-Activities load from local files, and the Workouts panel stores workouts
-in this browser. No Python or install is required.</p>
+Activities load from local files, and the Workouts panel, Athlete page
+and Settings dialog use browser storage. No Python or install is
+required.</p>
+<p>The browser cannot reopen a folder by path, so each session starts
+with the file picker. Server-backed conveniences are unavailable:</p>
+<ul>
+<li>saved comparisons, including their cached activity summaries and
+files</li>
+<li>automatic distance/VO2max corrections from
+<code>data/activity-overrides.json</code></li>
+<li>loading files on demand; all selected activities are parsed into
+memory</li>
+</ul>
 <h3 id="full-local-app">Full local app</h3>
 <div class="sourceCode" id="cb1"><pre
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./run.sh</span></span></code></pre></div>
@@ -216,22 +297,22 @@ class="sourceCode json"><code class="sourceCode json"><span id="cb2-1"><a href="
 seconds or <code>distance</code> in metres; repeat groups may mix time
 and distance. The schema does not store power targets such as
 <code>% LTP</code>.</p>
-<h2 id="saved-comparisons-server-only">Saved comparisons (server
-only)</h2>
+<h2 id="saved-comparisons">Saved comparisons</h2>
 <p>When served by <code>./run.sh</code>, the <strong>Saved
 comparison</strong> bar is visible before any activity is loaded. Saving
 stores the activity set, eye visibility, compare checkboxes, baseline,
 X-axis mode, smoothing and metric toggles under
 <code>comparisons/&lt;slug&gt;.json</code>, and caches the loaded
 activity files under <code>data/activity-cache/</code>. Files already in
-<code>data/activities/</code> with matching content are reused instead of
-copied. Loading restores the activities and that view state in one click,
-even when the originals came from another folder; the browser does not expose
-absolute file paths, so the server keeps a local copy. Comparisons created before file
-caching fall back to <code>data/activities/</code> by filename, then to
-the pending “load the folder” flow; re-saving one stores its files for
-next time. The bar is hidden when <code>overlay.html</code> is opened
-from disk or when the comparison API is unavailable.</p>
+<code>data/activities/</code> with matching content are reused instead
+of copied. Loading restores the activities and that view state in one
+click, even when the originals came from another folder; the browser
+does not expose absolute file paths, so the server keeps a local copy.
+Comparisons created before file caching fall back to
+<code>data/activities/</code> by filename, then to the pending “load the
+folder” flow; re-saving one stores its files for next time. The bar is
+hidden when <code>overlay.html</code> is opened from disk or when the
+comparison API is unavailable.</p>
 <h2 id="cli">CLI</h2>
 <div class="sourceCode" id="cb3"><pre
 class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./sync/setup_env.sh</span>                         <span class="co"># one-time local Python env</span></span>

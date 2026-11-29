@@ -175,8 +175,8 @@ export class OverlayChart {
     this.activities = [];
     this.visibleIds = new Set();
     this.options = {
-      xMode: 'time',
-      smoothing: 0,
+      xMode: 'distance',
+      smoothing: 15,
       metrics: new Set(METRICS.map((metric) => metric.key)),
     };
     this.paceMode = false;

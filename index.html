@@ -296,10 +296,10 @@
             <div class="control control-axis">
               <span class="setting-label">X-axis</span>
               <div class="segmented" role="group" aria-label="X-axis">
-                <button id="x-time" class="seg-btn is-active" type="button" data-mode="time"
-                  aria-pressed="true">Elapsed time</button>
-                <button id="x-distance" class="seg-btn" type="button" data-mode="distance"
-                  aria-pressed="false">Distance</button>
+                <button id="x-time" class="seg-btn" type="button" data-mode="time"
+                  aria-pressed="false">Elapsed time</button>
+                <button id="x-distance" class="seg-btn is-active" type="button" data-mode="distance"
+                  aria-pressed="true">Distance</button>
               </div>
             </div>
 
@@ -308,7 +308,7 @@
               <select id="smoothing" class="select">
                 <option value="0">Raw</option>
                 <option value="5">5 s average</option>
-                <option value="15">15 s average</option>
+                <option value="15" selected>15 s average</option>
                 <option value="30">30 s average</option>
               </select>
             </div>

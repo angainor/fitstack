@@ -128,8 +128,8 @@ const state = {
   compareSelection: new Set(),
   runSelection: new Set(),
   options: {
-    xMode: 'time',
-    smoothing: 0,
+    xMode: 'distance',
+    smoothing: 15,
     metrics: new Set(METRICS.map((metric) => metric.key)),
   },
   busy: false,
@@ -333,7 +333,7 @@ function updateMetricAvailability() {
 
   const distanceAvailable = hasVisibleDistance();
   els.xDistance.disabled = !distanceAvailable;
-  if (!distanceAvailable && state.options.xMode === 'distance') {
+  if (!distanceAvailable && state.options.xMode === 'distance' && state.visible.size > 0) {
     setXMode('time', { silent: true });
   }
 }

@@ -472,10 +472,9 @@ export function buildFocusPlots({
   }).join('');
   const axisSwitch = '<span class="plot-axis-switch" role="group" aria-label="Plot x-axis">'
     + '<span class="filter-label">X-axis</span>'
-    + '<button type="button" class="plot-axis-btn is-active" data-plot-axis="time" aria-pressed="true">Elapsed time</button>'
-    + '<button type="button" class="plot-axis-btn" data-plot-axis="distance" aria-pressed="false"'
-    + `${hasDistance ? '' : ' disabled title="No distance samples"'}`
-    + '>Distance</button></span>';
+    + `<button type="button" class="plot-axis-btn${hasDistance ? '' : ' is-active'}" data-plot-axis="time" aria-pressed="${hasDistance ? 'false' : 'true'}">Elapsed time</button>`
+    + `<button type="button" class="plot-axis-btn${hasDistance ? ' is-active' : ''}" data-plot-axis="distance" aria-pressed="${hasDistance ? 'true' : 'false'}"`
+    + `${hasDistance ? '' : ' disabled title="No distance samples"'}>Distance</button></span>`;
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
   const smoothingSelect = '<label class="plot-smoothing">'
@@ -678,7 +677,8 @@ export function focusPlotScript() {
     applyOverlays();
   }
 
-  let axisMode = 'time';
+  const distanceAxisButton = document.querySelector('[data-plot-axis="distance"]');
+  let axisMode = distanceAxisButton && !distanceAxisButton.disabled ? 'distance' : 'time';
   let selection = null;
   let drag = null;
   let playbackTime = 0;
