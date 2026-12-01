@@ -4383,8 +4383,17 @@ function normalizeSport(value) {
   return SPORT_ALIASES[key] || key || 'generic';
 }
 
+function titleCaseWords(value) {
+  return String(value || '').replace(/\S+/g, (word) => {
+    if (/[A-Z]/.test(word)) return word;
+    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
+      prefix + letter.toUpperCase()
+    ));
+  });
+}
+
 function sportLabel(sport) {
-  return SPORT_LABELS[sport] || sport.replaceAll('_', ' ');
+  return titleCaseWords(SPORT_LABELS[sport] || sport.replaceAll('_', ' '));
 }
 
 function isRunLike(sport) {
@@ -4399,12 +4408,7 @@ function cleanActivityName(value) {
     .replaceAll('_', ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned.replace(/\S+/g, (word) => {
-    if (/[A-Z]/.test(word)) return word;
-    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
-      prefix + letter.toUpperCase()
-    ));
-  });
+  return titleCaseWords(cleaned);
 }
 
 function basename(path) {
@@ -4744,7 +4748,7 @@ function normalizeActivity(parsed, options = {}) {
   return activity;
 }
 
-return { haversine, normalizeSport, sportLabel, isRunLike, cleanActivityName, buildActivitySegments, normalizeActivity };
+return { haversine, normalizeSport, titleCaseWords, sportLabel, isRunLike, cleanActivityName, buildActivitySegments, normalizeActivity };
 })();
 const __mod_js_metadata_js = (() => {
 // Read the sync CLI's index.json so loaded folders show Garmin activity names.
@@ -15117,6 +15121,8 @@ function resolveComparisonSnapshot(snapshot, activities) {
 return { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot };
 })();
 const __mod_js_activity_type_js = (() => {
+const { sportLabel, titleCaseWords } = __mod_js_model_js;
+
 function isMultisportActivity(activity) {
   if (activity?.sport) return activity.sport === 'multisport';
   const sports = new Set(
@@ -15165,10 +15171,11 @@ function activityTypeKey(activity) {
 
 function activityTypeLabel(activity) {
   if (isMultisportActivity(activity)) return 'Multisport';
-  if (isOpenWaterActivity(activity)) return 'Open water swimming';
-  if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
-  if (isTrailRunningActivity(activity)) return 'Trail running';
-  return activity?.sportLabel || activity?.sport || 'Unknown';
+  if (isOpenWaterActivity(activity)) return 'Open Water Swimming';
+  if (isIndoorCyclingActivity(activity)) return 'Indoor Cycling';
+  if (isTrailRunningActivity(activity)) return 'Trail Running';
+  if (activity?.sportLabel) return titleCaseWords(activity.sportLabel);
+  return activity?.sport ? sportLabel(activity.sport) : 'Unknown';
 }
 
 const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;

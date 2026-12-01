@@ -25,7 +25,7 @@ test('activity type: pool and open-water swimming are distinct filter types', ()
   assert.equal(activityTypeKey(pool), 'swimming');
   assert.equal(activityTypeLabel(pool), 'Swimming');
   assert.equal(activityTypeKey(openWater), 'swimming:open-water');
-  assert.equal(activityTypeLabel(openWater), 'Open water swimming');
+  assert.equal(activityTypeLabel(openWater), 'Open Water Swimming');
   assert.equal(isOpenWaterActivity(pool), false);
   assert.equal(isOpenWaterActivity(openWater), true);
 });
@@ -42,7 +42,7 @@ test('activity type: summary-only open-water swims keep the distinct type', () =
 
   assert.equal(isOpenWaterActivity(summaryOnly), true);
   assert.equal(activityTypeKey(summaryOnly), 'swimming:open-water');
-  assert.equal(activityTypeLabel(summaryOnly), 'Open water swimming');
+  assert.equal(activityTypeLabel(summaryOnly), 'Open Water Swimming');
 });
 
 test('activity type: cycling and indoor cycling are distinct filter types', () => {
@@ -73,12 +73,12 @@ test('activity type: cycling and indoor cycling are distinct filter types', () =
 
   assert.equal(isIndoorCyclingActivity(indoor), true);
   assert.equal(activityTypeKey(indoor), 'cycling:indoor');
-  assert.equal(activityTypeLabel(indoor), 'Indoor cycling');
+  assert.equal(activityTypeLabel(indoor), 'Indoor Cycling');
 
   assert.equal(activityTypeKey(summaryOnly), 'cycling:indoor');
-  assert.equal(activityTypeLabel(summaryOnly), 'Indoor cycling');
+  assert.equal(activityTypeLabel(summaryOnly), 'Indoor Cycling');
   assert.equal(activityTypeKey(metadataOnly), 'cycling:indoor');
-  assert.equal(activityTypeLabel(metadataOnly), 'Indoor cycling');
+  assert.equal(activityTypeLabel(metadataOnly), 'Indoor Cycling');
 });
 
 test('activity type: running and trail running are distinct filter types', () => {
@@ -109,12 +109,12 @@ test('activity type: running and trail running are distinct filter types', () =>
 
   assert.equal(isTrailRunningActivity(trail), true);
   assert.equal(activityTypeKey(trail), 'running:trail');
-  assert.equal(activityTypeLabel(trail), 'Trail running');
+  assert.equal(activityTypeLabel(trail), 'Trail Running');
 
   assert.equal(activityTypeKey(summaryOnly), 'running:trail');
-  assert.equal(activityTypeLabel(summaryOnly), 'Trail running');
+  assert.equal(activityTypeLabel(summaryOnly), 'Trail Running');
   assert.equal(activityTypeKey(metadataOnly), 'running:trail');
-  assert.equal(activityTypeLabel(metadataOnly), 'Trail running');
+  assert.equal(activityTypeLabel(metadataOnly), 'Trail Running');
 });
 
 test('activity type: generic Sport N buckets are excluded from grouped totals', () => {

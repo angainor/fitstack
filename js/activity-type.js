@@ -1,3 +1,5 @@
+import { sportLabel, titleCaseWords } from './model.js';
+
 export function isMultisportActivity(activity) {
   if (activity?.sport) return activity.sport === 'multisport';
   const sports = new Set(
@@ -46,10 +48,11 @@ export function activityTypeKey(activity) {
 
 export function activityTypeLabel(activity) {
   if (isMultisportActivity(activity)) return 'Multisport';
-  if (isOpenWaterActivity(activity)) return 'Open water swimming';
-  if (isIndoorCyclingActivity(activity)) return 'Indoor cycling';
-  if (isTrailRunningActivity(activity)) return 'Trail running';
-  return activity?.sportLabel || activity?.sport || 'Unknown';
+  if (isOpenWaterActivity(activity)) return 'Open Water Swimming';
+  if (isIndoorCyclingActivity(activity)) return 'Indoor Cycling';
+  if (isTrailRunningActivity(activity)) return 'Trail Running';
+  if (activity?.sportLabel) return titleCaseWords(activity.sportLabel);
+  return activity?.sport ? sportLabel(activity.sport) : 'Unknown';
 }
 
 const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;

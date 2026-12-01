@@ -74,4 +74,7 @@ test('format: durations, paces and deltas', () => {
   assert.equal(normalizeSport('Biking'), 'cycling');
   assert.equal(normalizeSport(2), 'cycling');
   assert.equal(sportLabel('cycling'), 'Cycling');
+  assert.equal(sportLabel('cross_country_skiing'), 'XC Skiing');
+  assert.equal(sportLabel('alpine_skiing'), 'Alpine Skiing');
+  assert.equal(sportLabel('kayaking'), 'Kayaking');
 });

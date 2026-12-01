@@ -103,8 +103,17 @@ export function normalizeSport(value) {
   return SPORT_ALIASES[key] || key || 'generic';
 }
 
+export function titleCaseWords(value) {
+  return String(value || '').replace(/\S+/g, (word) => {
+    if (/[A-Z]/.test(word)) return word;
+    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
+      prefix + letter.toUpperCase()
+    ));
+  });
+}
+
 export function sportLabel(sport) {
-  return SPORT_LABELS[sport] || sport.replaceAll('_', ' ');
+  return titleCaseWords(SPORT_LABELS[sport] || sport.replaceAll('_', ' '));
 }
 
 export function isRunLike(sport) {
@@ -119,12 +128,7 @@ export function cleanActivityName(value) {
     .replaceAll('_', ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned.replace(/\S+/g, (word) => {
-    if (/[A-Z]/.test(word)) return word;
-    return word.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, prefix, letter) => (
-      prefix + letter.toUpperCase()
-    ));
-  });
+  return titleCaseWords(cleaned);
 }
 
 function basename(path) {
