@@ -1000,7 +1000,8 @@ button {
 }
 
 .row-visibility,
-.row-remove {
+.row-remove,
+.row-edit {
   appearance: none;
   border: 0;
   background: transparent;
@@ -1030,7 +1031,8 @@ button {
 }
 
 .row-visibility:hover,
-.row-remove:hover {
+.row-remove:hover,
+.row-edit:hover {
   background: rgba(148, 163, 184, 0.1);
   color: var(--text);
 }
@@ -1049,6 +1051,20 @@ button {
 .stats-table tbody tr:hover .row-remove,
 .row-remove:focus-visible {
   opacity: 1;
+}
+
+.row-edit {
+  opacity: 0.55;
+}
+
+.row-edit:hover,
+.row-edit:focus-visible {
+  opacity: 1;
+}
+
+.row-edit svg {
+  width: 14px;
+  height: 14px;
 }
 
 .stat-sport {
@@ -2189,7 +2205,8 @@ button {
 }
 
 [data-theme="light"] .row-visibility:hover,
-[data-theme="light"] .row-remove:hover {
+[data-theme="light"] .row-remove:hover,
+[data-theme="light"] .row-edit:hover {
   background: rgba(15, 23, 42, 0.06);
 }
 
@@ -2292,7 +2309,28 @@ body.is-workouts-open {
   margin: 0;
 }
 
-body.is-settings-open {
+.activity-editor-panel {
+  width: min(560px, 100%);
+}
+
+.activity-editor-panel .settings-check {
+  margin: 16px 0 6px;
+}
+
+.activity-editor-panel .field {
+  margin: 12px 0 0;
+}
+
+.activity-editor-panel .editor-actions {
+  justify-content: flex-end;
+}
+
+.activity-editor-panel .muted {
+  margin: 8px 0 0;
+}
+
+body.is-settings-open,
+body.is-activity-editor-open {
   overflow: hidden;
 }
 

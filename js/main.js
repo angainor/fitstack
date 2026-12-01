@@ -8,7 +8,14 @@ import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
 import { activityVo2max } from './vo2max.js';
 import { buildVo2maxTrend } from './vo2max-trend.js';
 import { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } from './settings.js';
-import { loadActivityOverrides, applyActivityOverride, activityOverride } from './activity-overrides.js';
+import {
+  loadActivityOverrides,
+  applyActivityOverride,
+  activityOverride,
+  clearActivityOverride,
+  getActivityOverrides,
+  persistActivityOverrides,
+} from './activity-overrides.js';
 import { deviceLabel } from './device.js';
 import { OverlayChart, METRICS } from './chart.js';
 import { buildSwimGroups, buildSwimSummary, isSwimActivity } from './swim.js';
@@ -222,6 +229,12 @@ function eyeSvg(visible) {
     + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     + '<path d="M3 3l14 14"/><path d="M8.2 4.9A8.6 8.6 0 0 1 10 4.7c5.2 0 8.2 5.3 8.2 5.3'
     + 'a15 15 0 0 1-2.6 3.2M5.1 6.4A15 15 0 0 0 1.8 10s3 5.3 8.2 5.3c1.1 0 2.1-.2 3-.7" opacity=".55"/></svg>';
+}
+
+function pencilSvg() {
+  return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" '
+    + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5Z"/><path d="m11.5 5.5 3 3"/></svg>';
 }
 
 function assignColors(activities) {
@@ -1219,6 +1232,12 @@ function updateStats() {
               </button>
               ${lineSvg(activity)}
               <span class="stat-name" title="${escapeHtml(activity.name)}">${escapeHtml(activity.name)}</span>
+              ${activity.sourceName && !String(activity.sourceKey || '').startsWith('demo-')
+                ? '<button class="row-edit" type="button" data-action="edit"'
+                  + ' aria-label="Edit ' + escapeHtml(activity.name) + ' override"'
+                  + ' title="Edit ' + escapeHtml(activity.name) + ' override">'
+                  + pencilSvg() + '</button>'
+                : ''}
               <button class="row-remove" type="button" data-action="remove"
                 aria-label="Remove ${escapeHtml(activity.name)}"
                 title="Remove ${escapeHtml(activity.name)}">×</button>
@@ -1817,6 +1836,161 @@ async function recalculateVo2max(settings) {
     if (activity.summary) activity.summary = buildActivitySummary(activity);
   }
   updateStats();
+}
+
+let editingActivity = null;
+
+function activityEditorFields() {
+  return {
+    modal: document.querySelector('#activity-editor-modal'),
+    form: document.querySelector('#activity-editor-form'),
+    name: document.querySelector('#activity-editor-name'),
+    vo2Row: document.querySelector('#activity-editor-vo2max-row'),
+    vo2: document.querySelector('#activity-editor-vo2max'),
+    vo2Note: document.querySelector('#activity-editor-vo2max-note'),
+    distance: document.querySelector('#activity-editor-distance'),
+    recorded: document.querySelector('#activity-editor-recorded'),
+    clear: document.querySelector('#activity-editor-clear'),
+    status: document.querySelector('#activity-editor-status'),
+  };
+}
+
+function setActivityEditorStatus(message, isError = false) {
+  const { status } = activityEditorFields();
+  if (!status) return;
+  status.textContent = message || '';
+  status.classList.toggle('is-error', Boolean(isError));
+}
+
+function editorKm(meters) {
+  return (meters / 1000).toFixed(3).replace(/\.?0+$/, '');
+}
+
+function openActivityEditor(activity) {
+  const fields = activityEditorFields();
+  if (!fields.modal || !activity) return;
+  editingActivity = activity;
+  const stats = activity.stats || {};
+  const recorded = Number.isFinite(activity.originalDistance)
+    ? activity.originalDistance
+    : stats.distance;
+  const effective = Number.isFinite(stats.distance) ? stats.distance : recorded;
+  const isRunning = activity.sport === 'running';
+  fields.name.textContent = `${activity.name} · ${activityTypeLabel(activity)} · ${fmtDate(activity.date)}`;
+  fields.vo2Row.hidden = !isRunning;
+  fields.vo2.checked = activity.vo2maxActive !== false;
+  fields.vo2Note.textContent = isRunning
+    ? 'The value stays in the table; unchecking keeps this run out of the VO2max trend and averages.'
+    : 'VO2max applies to running activities only. Only the distance can be overridden here.';
+  fields.distance.value = Number.isFinite(effective)
+    ? (effective / 1000).toFixed(3)
+    : '';
+  fields.recorded.textContent = Number.isFinite(recorded)
+    ? `Recorded distance: ${editorKm(recorded)} km. Restore this value to remove a distance correction.`
+    : 'No recorded distance.';
+  fields.clear.hidden = !activityOverride(activity);
+  setActivityEditorStatus('');
+  fields.modal.hidden = false;
+  document.body.classList.add('is-activity-editor-open');
+  fields.distance.focus();
+  fields.distance.select();
+}
+
+function closeActivityEditor() {
+  const { modal } = activityEditorFields();
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.classList.remove('is-activity-editor-open');
+  editingActivity = null;
+}
+
+async function recalculateActivityVo2max(activity) {
+  if (!activity || activity.sport !== 'running') return;
+  const [athleteProfile, { settings }] = await Promise.all([
+    loadAthleteProfile().catch(() => null),
+    loadSettings(),
+  ]);
+  const value = activityVo2max(
+    activity,
+    maxHrAt(athleteProfile, activity.date),
+    vo2maxOptions(settings),
+  );
+  if (Number.isFinite(value)) {
+    activity.stats = activity.stats || {};
+    activity.stats.vo2max = value;
+  }
+}
+
+async function persistActivityEditorEntries(activity, entries, message) {
+  try {
+    await persistActivityOverrides(entries);
+    clearActivityOverride(activity);
+    applyActivityOverride(activity);
+    await recalculateActivityVo2max(activity);
+    if (activity.summary) activity.summary.stats = { ...activity.stats };
+    closeActivityEditor();
+    refresh({ resetChart: true });
+    toast(`${message} Reopen focus windows to apply.`);
+  } catch (error) {
+    const apiMissing = /404/.test(error.message);
+    setActivityEditorStatus(
+      apiMissing
+        ? 'Saving overrides needs the local FitStack server (run.sh).'
+        : error.message,
+      true,
+    );
+  }
+}
+
+async function saveActivityEditor(event) {
+  event.preventDefault();
+  const activity = editingActivity;
+  const fields = activityEditorFields();
+  if (!activity) return;
+  const distanceKm = Number(fields.distance.value);
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > 1000) {
+    setActivityEditorStatus('Distance must be between 0 and 1000 km.', true);
+    return;
+  }
+  if (!activity.sourceName) {
+    setActivityEditorStatus('This activity has no file name to key an override by.', true);
+    return;
+  }
+  if (location.protocol === 'file:') {
+    setActivityEditorStatus('Saving overrides needs the local FitStack server.', true);
+    return;
+  }
+  const recorded = Number.isFinite(activity.originalDistance)
+    ? activity.originalDistance
+    : activity.stats?.distance;
+  const distanceM = Math.round(distanceKm * 1000);
+  const existing = activityOverride(activity) || {};
+  const next = {};
+  if (activity.sport === 'running') {
+    if (!fields.vo2.checked) next.vo2maxActive = false;
+  } else if (existing.vo2maxActive === false) {
+    next.vo2maxActive = false;
+  }
+  if (!Number.isFinite(recorded)
+    || Math.abs(distanceM - Math.round(recorded)) > 1) {
+    next.distanceM = distanceM;
+  }
+  const entries = { ...getActivityOverrides() };
+  if (Object.keys(next).length) entries[activity.sourceName] = next;
+  else delete entries[activity.sourceName];
+  await persistActivityEditorEntries(activity, entries, 'Activity override saved.');
+}
+
+async function clearActivityEditorOverride() {
+  const activity = editingActivity;
+  if (!activity || !activity.sourceName) return;
+  if (location.protocol === 'file:') {
+    setActivityEditorStatus('Saving overrides needs the local FitStack server.', true);
+    return;
+  }
+  const entries = { ...getActivityOverrides() };
+  delete entries[activity.sourceName];
+  await persistActivityEditorEntries(activity, entries, 'Activity override cleared.');
 }
 
 function applyLoadedOverride(activity, athleteProfile, settings) {
@@ -3138,6 +3312,20 @@ function bindEvents() {
     });
   }
   document.querySelector('#settings-form')?.addEventListener('submit', saveSettings);
+  const activityEditorModal = document.querySelector('#activity-editor-modal');
+  if (activityEditorModal) {
+    for (const button of activityEditorModal.querySelectorAll('[data-close-activity-editor]')) {
+      button.addEventListener('click', closeActivityEditor);
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !activityEditorModal.hidden) {
+        event.preventDefault();
+        closeActivityEditor();
+      }
+    });
+  }
+  document.querySelector('#activity-editor-form')?.addEventListener('submit', saveActivityEditor);
+  document.querySelector('#activity-editor-clear')?.addEventListener('click', clearActivityEditorOverride);
   for (const input of document.querySelectorAll('#vo2max-trend-stage input')) {
     input.addEventListener('input', renderVo2maxTrend);
     input.addEventListener('change', renderVo2maxTrend);
@@ -3219,7 +3407,10 @@ function bindEvents() {
   els.statsBody.addEventListener('click', (event) => {
     const row = event.target.closest('tr[data-id]');
     if (!row) return;
-    if (event.target.closest('.row-visibility')) {
+    if (event.target.closest('.row-edit')) {
+      const activity = state.activities.find((item) => item.id === row.dataset.id);
+      if (activity) openActivityEditor(activity);
+    } else if (event.target.closest('.row-visibility')) {
       toggleVisibility(row.dataset.id);
     } else if (event.target.closest('.row-remove')) {
       removeActivity(row.dataset.id);

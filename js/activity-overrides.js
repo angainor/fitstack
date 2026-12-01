@@ -27,19 +27,59 @@ export function activityOverride(activity) {
   return key ? overrides[key] || null : null;
 }
 
+export function getActivityOverrides() {
+  return { ...overrides };
+}
+
 export function applyActivityOverride(activity) {
   const rule = activityOverride(activity);
   if (!rule) return false;
   if (Number.isFinite(rule.distanceM) && rule.distanceM > 0 && activity.stats) {
     if (activity.distanceOverrideM == null) {
       activity.originalDistance = activity.stats.distance;
-      activity.stats.distance = rule.distanceM;
-      if (Number.isFinite(activity.stats.duration) && activity.stats.duration > 0) {
-        activity.stats.avgSpeed = rule.distanceM / activity.stats.duration;
-      }
-      activity.distanceOverrideM = rule.distanceM;
     }
+    activity.stats.distance = rule.distanceM;
+    if (Number.isFinite(activity.stats.duration) && activity.stats.duration > 0) {
+      activity.stats.avgSpeed = rule.distanceM / activity.stats.duration;
+    }
+    activity.distanceOverrideM = rule.distanceM;
   }
   if (rule.vo2maxActive === false) activity.vo2maxActive = false;
   return true;
+}
+
+export function clearActivityOverride(activity) {
+  if (!activity) return;
+  if (activity.distanceOverrideM != null) {
+    if (activity.stats
+      && Object.prototype.hasOwnProperty.call(activity, 'originalDistance')) {
+      activity.stats.distance = activity.originalDistance;
+      if (Number.isFinite(activity.stats.distance)
+        && Number.isFinite(activity.stats.duration)
+        && activity.stats.duration > 0) {
+        activity.stats.avgSpeed = activity.stats.distance / activity.stats.duration;
+      }
+    }
+    delete activity.distanceOverrideM;
+    delete activity.originalDistance;
+  }
+  delete activity.vo2maxActive;
+}
+
+export async function persistActivityOverrides(activities) {
+  const response = await fetch(
+    new URL('api/activity-overrides', document.baseURI),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activities }),
+    },
+  );
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(payload?.error || `Override API error (${response.status})`);
+  }
+  overrides = payload?.activities && typeof payload.activities === 'object'
+    ? payload.activities : activities;
+  return overrides;
 }

@@ -433,6 +433,40 @@
     </section>
   </div>
 
+  <div id="activity-editor-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-activity-editor></div>
+    <section class="modal-panel activity-editor-panel" role="dialog" aria-modal="true"
+      aria-labelledby="activity-editor-title">
+      <header class="workouts-modal-head">
+        <div>
+          <p class="eyebrow">FitStack · Activity override</p>
+          <h2 id="activity-editor-title">Edit activity</h2>
+        </div>
+        <button class="btn" type="button" data-close-activity-editor>Close</button>
+      </header>
+      <form id="activity-editor-form">
+        <p id="activity-editor-name" class="muted small"></p>
+        <label class="settings-check" id="activity-editor-vo2max-row">
+          <input id="activity-editor-vo2max" type="checkbox">
+          <span>Use in VO2max calculations</span>
+        </label>
+        <p id="activity-editor-vo2max-note" class="muted small"></p>
+        <label class="field">
+          <span>Distance (km)</span>
+          <input id="activity-editor-distance" type="number" min="0.001" max="1000"
+            step="0.001" required>
+        </label>
+        <p id="activity-editor-recorded" class="muted small"></p>
+        <div class="editor-actions">
+          <button class="btn" type="button" id="activity-editor-clear" hidden>Clear override</button>
+          <button class="btn btn-primary" type="submit">Save override</button>
+        </div>
+        <p id="activity-editor-status" class="editor-status" role="status"></p>
+        <p class="muted small">Saved in data/activity-overrides.json on the local server.</p>
+      </form>
+    </section>
+  </div>
+
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-inner">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"

@@ -20,11 +20,13 @@ class WorkoutApiTest(unittest.TestCase):
         self.old_comparisons = serve.COMPARISONS
         self.old_activity_cache = serve.ACTIVITY_CACHE
         self.old_activities = serve.ACTIVITIES
+        self.old_overrides = serve.OVERRIDES_FILE
         serve.WORKOUTS = Path(self.temp.name) / "workouts"
         serve.ATTACHMENTS = serve.WORKOUTS / "attachments.json"
         serve.COMPARISONS = Path(self.temp.name) / "comparisons"
         serve.ACTIVITY_CACHE = Path(self.temp.name) / "activity-cache"
         serve.ACTIVITIES = Path(self.temp.name) / "activities"
+        serve.OVERRIDES_FILE = Path(self.temp.name) / "activity-overrides.json"
         serve.WORKOUTS.mkdir(parents=True, exist_ok=True)
         serve.ACTIVITIES.mkdir(parents=True, exist_ok=True)
         self.addCleanup(self.restore_paths)
@@ -41,6 +43,7 @@ class WorkoutApiTest(unittest.TestCase):
         serve.COMPARISONS = self.old_comparisons
         serve.ACTIVITY_CACHE = self.old_activity_cache
         serve.ACTIVITIES = self.old_activities
+        serve.OVERRIDES_FILE = self.old_overrides
 
     def stop_server(self):
         self.server.shutdown()
@@ -382,6 +385,31 @@ class WorkoutApiTest(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(HTTPError) as context:
                 self.request("POST", "/api/comparisons", payload)
             self.assertEqual(context.exception.code, 400)
+
+    def test_activity_overrides_roundtrip(self):
+        status, saved = self.request("POST", "/api/activity-overrides", {
+            "activities": {
+                "run-a.fit": {"vo2maxActive": False, "distanceM": 10500.4},
+                "run-b.fit": {"vo2maxActive": True},
+                "run-c.fit": {"distanceM": -1},
+                "run-d.fit": {},
+            },
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["version"], 1)
+        self.assertEqual(saved["activities"], {
+            "run-a.fit": {"vo2maxActive": False, "distanceM": 10500.4},
+        })
+        self.assertTrue(serve.OVERRIDES_FILE.exists())
+
+        _, loaded = self.request("GET", "/api/activity-overrides")
+        self.assertEqual(loaded["activities"], saved["activities"])
+
+        status, cleared = self.request("POST", "/api/activity-overrides", {
+            "activities": {},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(cleared["activities"], {})
 
 
 if __name__ == "__main__":

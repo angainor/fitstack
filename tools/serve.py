@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sys
 from datetime import datetime, timezone
@@ -18,6 +19,7 @@ ATTACHMENTS = WORKOUTS / "attachments.json"
 COMPARISONS = ROOT / "comparisons"
 ACTIVITIES = ROOT / "data" / "activities"
 ACTIVITY_CACHE = ROOT / "data" / "activity-cache"
+OVERRIDES_FILE = ROOT / "data" / "activity-overrides.json"
 PROFILE = ROOT / "profile"
 PROFILE_FILE = PROFILE / "athlete.json"
 SETTINGS_FILE = PROFILE / "settings.json"
@@ -238,6 +240,40 @@ def read_settings() -> dict:
         return normalize_settings(payload)
     except ValueError:
         return default_settings()
+
+
+def normalize_activity_overrides(payload: object) -> dict:
+    raw = payload.get("activities") if isinstance(payload, dict) and "activities" in payload else payload
+    if not isinstance(raw, dict):
+        raise ValueError("Activity overrides must be an object")
+    activities = {}
+    for key, value in raw.items():
+        name = str(key).strip()
+        if not name or not isinstance(value, dict):
+            continue
+        rule = {}
+        if value.get("vo2maxActive") is False:
+            rule["vo2maxActive"] = False
+        distance = value.get("distanceM")
+        if isinstance(distance, (int, float)) and not isinstance(distance, bool):
+            distance = float(distance)
+            if math.isfinite(distance) and distance > 0:
+                rule["distanceM"] = round(distance, 3)
+        if rule:
+            activities[name] = rule
+    return {"activities": activities}
+
+
+def read_activity_overrides() -> dict:
+    payload = read_json(OVERRIDES_FILE, None)
+    if not isinstance(payload, dict):
+        return {"activities": {}}
+    activities = payload.get("activities")
+    if not isinstance(activities, dict):
+        activities = {}
+    result = dict(payload)
+    result["activities"] = activities
+    return result
 
 
 def read_json(path: Path, default):
@@ -471,6 +507,9 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
         if path == "/api/settings":
             self.send_json(200, {"settings": read_settings()})
             return
+        if path == "/api/activity-overrides":
+            self.send_json(200, read_activity_overrides())
+            return
         cache_prefix = "/api/activity-cache/"
         if path.startswith(cache_prefix):
             file_id = unquote(path[len(cache_prefix):])
@@ -599,6 +638,16 @@ class WorkoutHandler(SimpleHTTPRequestHandler):
                 normalized = normalize_settings(raw)
                 write_json(SETTINGS_FILE, normalized)
                 self.send_json(200, {"settings": normalized})
+                return
+            if path == "/api/activity-overrides":
+                payload = self.read_body()
+                normalized = normalize_activity_overrides(payload)
+                document = read_activity_overrides()
+                document.setdefault("version", 1)
+                document["generatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                document["activities"] = normalized["activities"]
+                write_json(OVERRIDES_FILE, document)
+                self.send_json(200, document)
                 return
             if path == "/api/comparisons":
                 payload = self.read_body()
