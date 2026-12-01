@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FitStack</title>
+<title>GPXstack</title>
 <style data-fitstack-readme>
 :root {
   color-scheme: light dark;
@@ -76,9 +76,9 @@ code {
 </style>
 </head>
 <body>
-<h1 id="fitstack-sports-activity-comparison">FitStack — sports activity
+<h1 id="gpxstack-sports-activity-comparison">GPXstack — sports activity
 comparison</h1>
-<p>FitStack is a local browser app for comparing sports activities on
+<p>GPXstack is a local browser app for comparing sports activities on
 one shared timeline. Load several rides, runs or swims and compare heart
 rate, power, pace/speed, cadence, elevation, temperature and intervals
 side by side.</p>
@@ -155,11 +155,11 @@ activity summary, baseline deltas, name/distance/power filters, stacked
 metric plots sharing one distance axis.</p>
 <p><picture>
 <source media="(prefers-color-scheme: dark)" srcset="doc/main_dark.png">
-<img src="doc/main_light.png" alt="FitStack main window: saved comparison bar, total loaded activity summary, baseline deltas, filters and synchronized.">
+<img src="doc/main_light.png" alt="GPXstack main window: saved comparison bar, total loaded activity summary, baseline deltas, filters and synchronized.">
 </picture></p>
 <p><picture>
 <source media="(prefers-color-scheme: dark)" srcset="doc/main_dark_charts.png">
-<img src="doc/main_light_charts.png" alt="FitStack main window: heart-rate, pace and cadence charts for some chosen activities.">
+<img src="doc/main_light_charts.png" alt="GPXstack main window: heart-rate, pace and cadence charts for some chosen activities.">
 </picture></p>
 <p><strong>Run focus window.</strong> Interval bands are colored by
 type, and the shared interval table puts each run’s lap on its own row
@@ -195,10 +195,10 @@ group them into repeats, and attach a saved workout to a run, bike or
 swim in its focus window.</p>
 <p><picture>
 <source media="(prefers-color-scheme: dark)" srcset="doc/workouts_dark.png">
-<img src="doc/workouts_light.png" alt="FitStack Workouts editor with reusable intervals and repeat groups.">
+<img src="doc/workouts_light.png" alt="GPXstack Workouts editor with reusable intervals and repeat groups.">
 </picture></p>
 <h2 id="vo2max-estimation">VO2max estimation</h2>
-<p>FitStack estimates an effective running VO2max from pace and average
+<p>GPXstack estimates an effective running VO2max from pace and average
 heart rate, using the dated max-HR history from the Athlete page. The
 Settings window can apply an optional elevation correction to the
 distance and a display factor to scale the result. The value appears for
@@ -210,7 +210,7 @@ equation; see <a
 href="https://www.simpsonassociatesinc.com/runningmath1.htm">The
 Daniels/Gilbert Formula</a> and Jack Daniels and Jimmy Gilbert’s
 <em>Oxygen Power</em> tables. The heart-rate scaling is the
-effective-VO2max adjustment FitStack applies on top.</p>
+effective-VO2max adjustment GPXstack applies on top.</p>
 <p><strong>Running VO2max trend.</strong> Illustrative trend with
 synthetic data: one dot per run matching the table filters, with the
 30-day duration-weighted average; hover a run for its VO2max and the
@@ -245,8 +245,8 @@ are written under <code>workouts/</code> and <code>comparisons/</code>.
 Requires Python 3.</p>
 <h3 id="full-app-windows">Full app (Windows)</h3>
 <p>Double-click <code>install-windows.cmd</code>. It installs a per-user
-copy under <code>%LOCALAPPDATA%\Programs\FitStack</code>, checks for
-Python 3.8+, creates the data folders, and adds <strong>FitStack
+copy under <code>%LOCALAPPDATA%\Programs\GPXstack</code>, checks for
+Python 3.8+, creates the data folders, and adds <strong>GPXstack
 Server</strong> shortcuts to the Start Menu and Desktop. Start the
 shortcut; the runner serves the app at <a href="http://127.0.0.1:8000/"
 class="uri">http://127.0.0.1:8000/</a> and opens the browser. Pass an
