@@ -1,9 +1,9 @@
-# FitStack — compare activity files
+# GPXstack — compare activity files
 
 > This is the full reference. For the short overview, see
 > [README.md](../README.md).
 
-FitStack is a local-first web app for putting activities on top of each other.
+GPXstack is a local-first web app for putting activities on top of each other.
 Load several activities and compare heart rate, power, speed, cadence,
 elevation and temperature on a shared timeline.
 

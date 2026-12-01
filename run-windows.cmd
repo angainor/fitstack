@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title FitStack Server
+title GPXstack Server
 
 cd /d "%~dp0"
 
@@ -9,8 +9,8 @@ if "%PORT%"=="" set "PORT=8000"
 
 if not exist "tools\serve.py" (
   echo.
-  echo FitStack server files were not found next to this script.
-  echo Run this from the FitStack folder, or reinstall FitStack.
+  echo GPXstack server files were not found next to this script.
+  echo Run this from the GPXstack folder, or reinstall GPXstack.
   echo.
   pause
   exit /b 1
@@ -39,7 +39,7 @@ if not defined PY (
 
 if not defined PY (
   echo.
-  echo FitStack server needs Python 3.8 or newer.
+  echo GPXstack server needs Python 3.8 or newer.
   echo Install it from https://www.python.org/downloads/windows/
   echo Enable "Add python.exe to PATH" during installation, then try again.
   echo.
@@ -49,7 +49,7 @@ if not defined PY (
 )
 
 echo.
-echo Starting FitStack at http://127.0.0.1:%PORT%/
+echo Starting GPXstack at http://127.0.0.1:%PORT%/
 echo Close this window to stop the server.
 echo.
 
@@ -58,6 +58,6 @@ start "" /b powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Sleep 
 
 set "RC=%ERRORLEVEL%"
 echo.
-echo FitStack server stopped.
+echo GPXstack server stopped.
 pause
 exit /b %RC%

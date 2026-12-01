@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve FitStack and persist workouts, comparisons and activity-file caches."""
+"""Serve GPXstack and persist workouts, comparisons and activity-file caches."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="430" viewBox="0 0 1320 430" role="img" aria-labelledby="title desc">
 <title id="title">Illustrative Running VO2max trend</title>
-<desc id="desc">Synthetic-data illustration of the FitStack Running VO2max trend, with one point per run and a 30-day duration-weighted average.</desc>
+<desc id="desc">Synthetic-data illustration of the GPXstack Running VO2max trend, with one point per run and a 30-day duration-weighted average.</desc>
 <rect x="0.5" y="0.5" width="1319" height="429" rx="12" fill="#131a23" stroke="#222c38"/>
 <text x="26" y="38" fill="#e6edf3" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="700" letter-spacing="1.2">RUNNING VO2MAX TREND</text>
 <text x="26" y="61" fill="#8b949e" font-family="Inter, Segoe UI, sans-serif" font-size="12.5">One dot per running activity matching the table filters, with the 30-day duration-weighted average.</text>

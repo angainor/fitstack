@@ -7,14 +7,14 @@ const html = `<!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
 <head>
 <meta charset="utf-8" />
-<title>FitStack</title>
+<title>GPXstack</title>
 <link rel="stylesheet" href="doc/readme.css" />
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">FitStack</h1>
+<h1 class="title">GPXstack</h1>
 </header>
-<h1 id="fitstack-sports-activity-comparison">FitStack — sports activity comparison</h1>
+<h1 id="gpxstack-sports-activity-comparison">GPXstack — sports activity comparison</h1>
 <h2 id="screenshots">Screenshots</h2>
 <p>Intro.</p>
 <p><picture>

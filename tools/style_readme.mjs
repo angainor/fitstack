@@ -111,7 +111,7 @@ export function styleReadme(html, css) {
   if (out.includes('</head>')) {
     out = out.replace('</head>', `${styleTag}\n</head>`);
   } else {
-    out = `<!DOCTYPE html>\n<html lang="en" data-fitstack-readme="styled">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>FitStack</title>\n${styleTag}\n</head>\n<body>\n${out}\n</body>\n</html>\n`;
+    out = `<!DOCTYPE html>\n<html lang="en" data-fitstack-readme="styled">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>GPXstack</title>\n${styleTag}\n</head>\n<body>\n${out}\n</body>\n</html>\n`;
   }
 
   out = out.replace(/<html\b([^>]*)>/, (match, attrs) => {

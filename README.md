@@ -1,6 +1,6 @@
-# FitStack — sports activity comparison
+# GPXstack — sports activity comparison
 
-FitStack is a local browser app for comparing sports activities on one shared
+GPXstack is a local browser app for comparing sports activities on one shared
 timeline. Load several rides, runs or swims and compare heart rate, power,
 pace/speed, cadence, elevation, temperature and intervals side by side.
 
@@ -71,12 +71,12 @@ stacked metric plots sharing one distance axis.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/main_dark.png">
-  <img src="doc/main_light.png" alt="FitStack main window: saved comparison bar, total loaded activity summary, baseline deltas, filters and synchronized.">
+  <img src="doc/main_light.png" alt="GPXstack main window: saved comparison bar, total loaded activity summary, baseline deltas, filters and synchronized.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/main_dark_charts.png">
-  <img src="doc/main_light_charts.png" alt="FitStack main window: heart-rate, pace and cadence charts for some chosen activities.">
+  <img src="doc/main_light_charts.png" alt="GPXstack main window: heart-rate, pace and cadence charts for some chosen activities.">
 </picture>
 
 **Run focus window.** Interval bands are colored by type, and the shared
@@ -118,12 +118,12 @@ and attach a saved workout to a run, bike or swim in its focus window.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/workouts_dark.png">
-  <img src="doc/workouts_light.png" alt="FitStack Workouts editor with reusable intervals and repeat groups.">
+  <img src="doc/workouts_light.png" alt="GPXstack Workouts editor with reusable intervals and repeat groups.">
 </picture>
 
 ## VO2max estimation
 
-FitStack estimates an effective running VO2max from pace and average heart
+GPXstack estimates an effective running VO2max from pace and average heart
 rate, using the dated max-HR history from the Athlete page. The Settings window
 can apply an optional elevation correction to the distance and a display factor
 to scale the result. The value appears for runs in the activity table and run
@@ -133,7 +133,7 @@ and the 30-day duration-weighted average.
 The pace-to-oxygen-cost part follows the Daniels–Gilbert running equation; see
 [The Daniels/Gilbert Formula](https://www.simpsonassociatesinc.com/runningmath1.htm)
 and Jack Daniels and Jimmy Gilbert's *Oxygen Power* tables. The heart-rate
-scaling is the effective-VO2max adjustment FitStack applies on top.
+scaling is the effective-VO2max adjustment GPXstack applies on top.
 
 **Running VO2max trend.** Illustrative trend with synthetic data: one dot per
 run matching the table filters, with the 30-day duration-weighted average;
@@ -173,8 +173,8 @@ and comparison APIs; workouts and saved comparisons are written under
 ### Full app (Windows)
 
 Double-click `install-windows.cmd`. It installs a per-user copy under
-`%LOCALAPPDATA%\Programs\FitStack`, checks for Python 3.8+, creates the data
-folders, and adds **FitStack Server** shortcuts to the Start Menu and Desktop.
+`%LOCALAPPDATA%\Programs\GPXstack`, checks for Python 3.8+, creates the data
+folders, and adds **GPXstack Server** shortcuts to the Start Menu and Desktop.
 Start the shortcut; the runner serves the app at <http://127.0.0.1:8000/> and
 opens the browser. Pass an optional port with `run-windows.cmd 8080`.
 

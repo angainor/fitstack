@@ -1,10 +1,10 @@
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\FitStack'),
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\GPXstack'),
     [switch]$NoDesktopShortcut
 )
 
 $ErrorActionPreference = 'Stop'
-$AppName = 'FitStack'
+$AppName = 'GPXstack'
 $sourceRoot = $PSScriptRoot
 
 function Test-Python3 {
@@ -98,27 +98,27 @@ foreach ($relative in @(
     New-Item -ItemType Directory -Force -Path (Join-Path $installDir $relative) | Out-Null
 }
 
-function New-FitStackShortcut([string]$ShortcutPath) {
+function New-GPXstackShortcut([string]$ShortcutPath) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($ShortcutPath)
     $shortcut.TargetPath = Join-Path $installDir 'run-windows.cmd'
     $shortcut.WorkingDirectory = $installDir
-    $shortcut.Description = 'Start the FitStack local server'
+    $shortcut.Description = 'Start the GPXstack local server'
     $shortcut.Save()
 }
 
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
-New-FitStackShortcut (Join-Path $startMenu 'FitStack Server.lnk')
+New-GPXstackShortcut (Join-Path $startMenu 'GPXstack Server.lnk')
 
 if (-not $NoDesktopShortcut) {
     $desktop = [Environment]::GetFolderPath('Desktop')
     if ($desktop) {
-        New-FitStackShortcut (Join-Path $desktop 'FitStack Server.lnk')
+        New-GPXstackShortcut (Join-Path $desktop 'GPXstack Server.lnk')
     }
 }
 
 Write-Host ''
 Write-Host "Installed $AppName Server to $installDir" -ForegroundColor Green
-Write-Host 'Start it from the Start Menu or Desktop shortcut "FitStack Server".'
+Write-Host 'Start it from the Start Menu or Desktop shortcut "GPXstack Server".'
 Write-Host 'The server opens http://127.0.0.1:8000/ in your browser.'

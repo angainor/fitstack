@@ -1,10 +1,10 @@
-# FitStack as a general fitness tracker
+# GPXstack as a general fitness tracker
 
 Status: design discussion, 2026-11-27. No implementation yet.
 
 ## Goal
 
-Use FitStack as a daily fitness tracker over a library of 2000+ activities:
+Use GPXstack as a daily fitness tracker over a library of 2000+ activities:
 
 - Show the activity table immediately, without parsing every activity file on
   every load.
