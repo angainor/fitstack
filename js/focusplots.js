@@ -151,6 +151,7 @@ export function buildFocusPlots({
       return {
         name: String(item?.name || ''),
         date: String(item?.date || ''),
+        indoor: Boolean(item?.indoor),
         maxHr: Number.isFinite(item?.maxHr) ? item.maxHr : null,
         color: item?.color || '#4DABF7',
         dash: Array.isArray(item?.dash) ? item.dash : [],
@@ -195,6 +196,12 @@ export function buildFocusPlots({
     maxDistance = Math.max(maxDistance, item.profileTotal);
   }
   const hasDistance = maxDistance > 0;
+  const missingDistanceCount = validSeries.filter(
+    (item) => !(item.hasSampleDistance || item.profileTotal > 0),
+  ).length;
+  const allHaveDistance = missingDistanceCount === 0;
+  const allIndoor = validSeries.length > 0 && validSeries.every((item) => item.indoor);
+  const defaultToTime = !allHaveDistance || allIndoor;
 
   const figures = availableMetrics.map((metric) => {
     const timeKey = metric.xTime || 'elapsed';
@@ -423,6 +430,16 @@ export function buildFocusPlots({
     };
     const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
     const clipId = `plot-clip-${plotClipCounter++}`;
+    const missingData = pointsBySeries
+      .filter((entry) => entry.raw.length === 0)
+      .map((entry) => {
+        const date = String(entry.item.date || '').slice(0, 10);
+        return date ? `${entry.item.name} (${date})` : entry.item.name;
+      })
+      .filter(Boolean);
+    const missingNote = missingData.length
+      ? `<p class="plot-missing">No ${escapeHtml(metric.label)} data: ${missingData.map(escapeHtml).join(', ')}</p>`
+      : '';
 
     return `<figure class="plot-figure" data-plot-panel="${escapeHtml(metric.key)}">`
       + `<figcaption><span>${escapeHtml(metric.label)}</span>`
@@ -451,6 +468,7 @@ export function buildFocusPlots({
       + ` width="${PLOT_WIDTH}" height="${PLOT_HEIGHT}" fill="transparent"`
       + ' pointer-events="all"></rect>'
       + '</svg>'
+      + missingNote
       + '<div class="plot-tooltip" hidden></div>'
       + `<script type="application/json" class="plot-data">${payloadJson}</script>`
       + '</figure>';
@@ -470,11 +488,24 @@ export function buildFocusPlots({
       + `<line x1="1" y1="3" x2="23" y2="3" stroke="${item.color}"`
       + ` stroke-width="2"${dash}></line></svg>${escapeHtml(item.name)}</span>`;
   }).join('');
+  const axisNote = hasDistance && !allHaveDistance
+    ? '<span class="plot-axis-note">' + missingDistanceCount + ' '
+      + (missingDistanceCount === 1 ? 'activity has' : 'activities have')
+      + ' no distance data</span>'
+    : (allIndoor
+      ? '<span class="plot-axis-note">Indoor activities: distance is approximate</span>'
+      : '');
+  const distanceDisabled = allHaveDistance
+    ? ''
+    : (hasDistance
+      ? ' disabled title="Elapsed time: at least one activity has no distance samples"'
+      : ' disabled title="No distance samples"');
   const axisSwitch = '<span class="plot-axis-switch" role="group" aria-label="Plot x-axis">'
     + '<span class="filter-label">X-axis</span>'
-    + `<button type="button" class="plot-axis-btn${hasDistance ? '' : ' is-active'}" data-plot-axis="time" aria-pressed="${hasDistance ? 'false' : 'true'}">Elapsed time</button>`
-    + `<button type="button" class="plot-axis-btn${hasDistance ? ' is-active' : ''}" data-plot-axis="distance" aria-pressed="${hasDistance ? 'true' : 'false'}"`
-    + `${hasDistance ? '' : ' disabled title="No distance samples"'}>Distance</button></span>`;
+    + `<button type="button" class="plot-axis-btn${defaultToTime ? ' is-active' : ''}" data-plot-axis="time" aria-pressed="${defaultToTime ? 'true' : 'false'}">Elapsed time</button>`
+    + `<button type="button" class="plot-axis-btn${defaultToTime ? '' : ' is-active'}" data-plot-axis="distance" aria-pressed="${defaultToTime ? 'false' : 'true'}"${distanceDisabled}>Distance</button>`
+    + axisNote
+    + '</span>';
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
   const smoothingSelect = '<label class="plot-smoothing">'
@@ -486,7 +517,8 @@ export function buildFocusPlots({
     + '<option value="30">30 s</option>'
     + '</select></label>';
 
-  return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}">`
+  return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}"`
+    + ` data-default-axis="${defaultToTime ? 'time' : 'distance'}">`
     + '<div class="plot-head"><div>'
     + `<h2>${escapeHtml(title)}</h2>`
     + '<p class="sub">Interval bands follow the table type filters. Drag across a plot to select a range; scroll to zoom; double-click to reset; hover for values; leave a Y box blank for automatic scaling.</p>'
@@ -528,6 +560,7 @@ export function focusPlotCss(colors) {
 .plot-controls .column-filter input {
   position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
 .plot-axis-switch { display:inline-flex; align-items:center; gap:3px; }
+.plot-axis-note { color:${colors.muted}; font-size:9px; }
 .plot-axis-btn { border:1px solid ${colors.border}; background:transparent;
   color:${colors.muted}; border-radius:999px; padding:1px 7px; font:inherit;
   font-size:10px; cursor:pointer; }
@@ -552,6 +585,7 @@ export function focusPlotCss(colors) {
   margin-right:5px; vertical-align:2px; }
 .plot-swatch-line { width:24px; height:6px; margin-right:5px; vertical-align:middle; }
 .plot-figure { position:relative; margin:0 0 10px; }
+.plot-missing { margin:2px 0 0; color:${colors.muted}; font-size:9px; line-height:1.3; }
 .plot-figure:last-child { margin-bottom:0; }
 .plot-figure figcaption { display:flex; align-items:center; justify-content:space-between;
   gap:10px; flex-wrap:wrap; color:${colors.muted}; font-size:10px;
@@ -678,7 +712,9 @@ export function focusPlotScript() {
   }
 
   const distanceAxisButton = document.querySelector('[data-plot-axis="distance"]');
-  let axisMode = distanceAxisButton && !distanceAxisButton.disabled ? 'distance' : 'time';
+  const plotDefaultAxis = document.querySelector('.plot-panel')?.dataset.defaultAxis || 'distance';
+  let axisMode = plotDefaultAxis === 'time' || !distanceAxisButton || distanceAxisButton.disabled
+    ? 'time' : 'distance';
   let selection = null;
   let drag = null;
   let playbackTime = 0;

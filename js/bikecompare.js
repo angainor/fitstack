@@ -27,6 +27,7 @@ import {
   numberLabel,
 } from './focusplots.js';
 import { DEFAULT_HR_MIN } from './plot-axis.js';
+import { isIndoorCyclingActivity } from './activity-type.js';
 
 export function buildBikeCompareHtml(activities, {
   dark = false,
@@ -457,6 +458,7 @@ export function buildBikeCompareHtml(activities, {
     series: bikes.map((bike) => ({
       name: bike.activity.name,
       date: fmtDate(bike.activity.date),
+      indoor: isIndoorCyclingActivity(bike.activity),
       color: bike.color,
       dash: bike.dash,
       samples: bike.activity.samples || [],

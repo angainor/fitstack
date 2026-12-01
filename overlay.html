@@ -8397,6 +8397,7 @@ function buildFocusPlots({
       return {
         name: String(item?.name || ''),
         date: String(item?.date || ''),
+        indoor: Boolean(item?.indoor),
         maxHr: Number.isFinite(item?.maxHr) ? item.maxHr : null,
         color: item?.color || '#4DABF7',
         dash: Array.isArray(item?.dash) ? item.dash : [],
@@ -8441,6 +8442,12 @@ function buildFocusPlots({
     maxDistance = Math.max(maxDistance, item.profileTotal);
   }
   const hasDistance = maxDistance > 0;
+  const missingDistanceCount = validSeries.filter(
+    (item) => !(item.hasSampleDistance || item.profileTotal > 0),
+  ).length;
+  const allHaveDistance = missingDistanceCount === 0;
+  const allIndoor = validSeries.length > 0 && validSeries.every((item) => item.indoor);
+  const defaultToTime = !allHaveDistance || allIndoor;
 
   const figures = availableMetrics.map((metric) => {
     const timeKey = metric.xTime || 'elapsed';
@@ -8669,6 +8676,16 @@ function buildFocusPlots({
     };
     const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
     const clipId = `plot-clip-${plotClipCounter++}`;
+    const missingData = pointsBySeries
+      .filter((entry) => entry.raw.length === 0)
+      .map((entry) => {
+        const date = String(entry.item.date || '').slice(0, 10);
+        return date ? `${entry.item.name} (${date})` : entry.item.name;
+      })
+      .filter(Boolean);
+    const missingNote = missingData.length
+      ? `<p class="plot-missing">No ${escapeHtml(metric.label)} data: ${missingData.map(escapeHtml).join(', ')}</p>`
+      : '';
 
     return `<figure class="plot-figure" data-plot-panel="${escapeHtml(metric.key)}">`
       + `<figcaption><span>${escapeHtml(metric.label)}</span>`
@@ -8697,6 +8714,7 @@ function buildFocusPlots({
       + ` width="${PLOT_WIDTH}" height="${PLOT_HEIGHT}" fill="transparent"`
       + ' pointer-events="all"></rect>'
       + '</svg>'
+      + missingNote
       + '<div class="plot-tooltip" hidden></div>'
       + `<script type="application/json" class="plot-data">${payloadJson}<\/script>`
       + '</figure>';
@@ -8716,11 +8734,24 @@ function buildFocusPlots({
       + `<line x1="1" y1="3" x2="23" y2="3" stroke="${item.color}"`
       + ` stroke-width="2"${dash}></line></svg>${escapeHtml(item.name)}</span>`;
   }).join('');
+  const axisNote = hasDistance && !allHaveDistance
+    ? '<span class="plot-axis-note">' + missingDistanceCount + ' '
+      + (missingDistanceCount === 1 ? 'activity has' : 'activities have')
+      + ' no distance data</span>'
+    : (allIndoor
+      ? '<span class="plot-axis-note">Indoor activities: distance is approximate</span>'
+      : '');
+  const distanceDisabled = allHaveDistance
+    ? ''
+    : (hasDistance
+      ? ' disabled title="Elapsed time: at least one activity has no distance samples"'
+      : ' disabled title="No distance samples"');
   const axisSwitch = '<span class="plot-axis-switch" role="group" aria-label="Plot x-axis">'
     + '<span class="filter-label">X-axis</span>'
-    + `<button type="button" class="plot-axis-btn${hasDistance ? '' : ' is-active'}" data-plot-axis="time" aria-pressed="${hasDistance ? 'false' : 'true'}">Elapsed time</button>`
-    + `<button type="button" class="plot-axis-btn${hasDistance ? ' is-active' : ''}" data-plot-axis="distance" aria-pressed="${hasDistance ? 'true' : 'false'}"`
-    + `${hasDistance ? '' : ' disabled title="No distance samples"'}>Distance</button></span>`;
+    + `<button type="button" class="plot-axis-btn${defaultToTime ? ' is-active' : ''}" data-plot-axis="time" aria-pressed="${defaultToTime ? 'true' : 'false'}">Elapsed time</button>`
+    + `<button type="button" class="plot-axis-btn${defaultToTime ? '' : ' is-active'}" data-plot-axis="distance" aria-pressed="${defaultToTime ? 'false' : 'true'}"${distanceDisabled}>Distance</button>`
+    + axisNote
+    + '</span>';
   const overlayToggle = '<label class="column-filter"><input type="checkbox"'
     + ' data-plot-overlays checked> Overlays</label>';
   const smoothingSelect = '<label class="plot-smoothing">'
@@ -8732,7 +8763,8 @@ function buildFocusPlots({
     + '<option value="30">30 s</option>'
     + '</select></label>';
 
-  return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}">`
+  return `<section class="panel plot-panel" data-sport="${escapeHtml(sport)}"`
+    + ` data-default-axis="${defaultToTime ? 'time' : 'distance'}">`
     + '<div class="plot-head"><div>'
     + `<h2>${escapeHtml(title)}</h2>`
     + '<p class="sub">Interval bands follow the table type filters. Drag across a plot to select a range; scroll to zoom; double-click to reset; hover for values; leave a Y box blank for automatic scaling.</p>'
@@ -8774,6 +8806,7 @@ function focusPlotCss(colors) {
 .plot-controls .column-filter input {
   position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
 .plot-axis-switch { display:inline-flex; align-items:center; gap:3px; }
+.plot-axis-note { color:${colors.muted}; font-size:9px; }
 .plot-axis-btn { border:1px solid ${colors.border}; background:transparent;
   color:${colors.muted}; border-radius:999px; padding:1px 7px; font:inherit;
   font-size:10px; cursor:pointer; }
@@ -8798,6 +8831,7 @@ function focusPlotCss(colors) {
   margin-right:5px; vertical-align:2px; }
 .plot-swatch-line { width:24px; height:6px; margin-right:5px; vertical-align:middle; }
 .plot-figure { position:relative; margin:0 0 10px; }
+.plot-missing { margin:2px 0 0; color:${colors.muted}; font-size:9px; line-height:1.3; }
 .plot-figure:last-child { margin-bottom:0; }
 .plot-figure figcaption { display:flex; align-items:center; justify-content:space-between;
   gap:10px; flex-wrap:wrap; color:${colors.muted}; font-size:10px;
@@ -8924,7 +8958,9 @@ function focusPlotScript() {
   }
 
   const distanceAxisButton = document.querySelector('[data-plot-axis="distance"]');
-  let axisMode = distanceAxisButton && !distanceAxisButton.disabled ? 'distance' : 'time';
+  const plotDefaultAxis = document.querySelector('.plot-panel')?.dataset.defaultAxis || 'distance';
+  let axisMode = plotDefaultAxis === 'time' || !distanceAxisButton || distanceAxisButton.disabled
+    ? 'time' : 'distance';
   let selection = null;
   let drag = null;
   let playbackTime = 0;
@@ -12279,6 +12315,73 @@ function buildBikeIntervals(activity) {
 
 return { isBikeActivity, detectPowerIntervals, buildTemplateIntervals, buildBikeIntervalData, buildBikeIntervals };
 })();
+const __mod_js_activity_type_js = (() => {
+const { sportLabel, titleCaseWords } = __mod_js_model_js;
+
+function isMultisportActivity(activity) {
+  if (activity?.sport) return activity.sport === 'multisport';
+  const sports = new Set(
+    (activity?.segments || [])
+      .filter((segment) => !segment.isTransition)
+      .map((segment) => segment.sport)
+      .filter(Boolean),
+  );
+  return sports.size > 1;
+}
+
+function isOpenWaterActivity(activity) {
+  if (activity?.sport !== 'swimming') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  if (Number(subSport) === 18) return true;
+  return Boolean(
+    activity.summary?.swimSummary?.isOpenWater
+    || activity.swimSummary?.isOpenWater,
+  );
+}
+
+function isIndoorCyclingActivity(activity) {
+  if (activity?.sport === 'indoor_cycling') return true;
+  if (activity?.sport !== 'cycling') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  return Number(subSport) === 5 || Number(subSport) === 6;
+}
+
+function isTrailRunningActivity(activity) {
+  if (activity?.sport === 'trail_running') return true;
+  if (activity?.sport !== 'running') return false;
+  const subSport = activity.session?.subSport
+    ?? activity.summary?.session?.subSport;
+  return Number(subSport) === 3;
+}
+
+function activityTypeKey(activity) {
+  if (isMultisportActivity(activity)) return 'multisport';
+  if (isOpenWaterActivity(activity)) return 'swimming:open-water';
+  if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
+  if (isTrailRunningActivity(activity)) return 'running:trail';
+  return activity?.sport || 'unknown';
+}
+
+function activityTypeLabel(activity) {
+  if (isMultisportActivity(activity)) return 'Multisport';
+  if (isOpenWaterActivity(activity)) return 'Open Water Swimming';
+  if (isIndoorCyclingActivity(activity)) return 'Indoor Cycling';
+  if (isTrailRunningActivity(activity)) return 'Trail Running';
+  if (activity?.sportLabel) return titleCaseWords(activity.sportLabel);
+  return activity?.sport ? sportLabel(activity.sport) : 'Unknown';
+}
+
+const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;
+
+function isGenericActivityType(activity) {
+  return GENERIC_SPORT_TYPE.test(activityTypeKey(activity))
+    || GENERIC_SPORT_TYPE.test(activityTypeLabel(activity));
+}
+
+return { isMultisportActivity, isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel, isGenericActivityType };
+})();
 const __mod_js_bikecompare_js = (() => {
 const { activityDuration, buildRunRoute } = __mod_js_run_js;
 const { buildBikeIntervalData } = __mod_js_bike_js;
@@ -12286,7 +12389,9 @@ const { deviceLabel } = __mod_js_device_js;
 const { escapeHtml, fmtCadence, fmtDate, fmtDistance, fmtDistanceValue, fmtDuration, fmtElevation, fmtHr, fmtHrValue, fmtPower, fmtPowerValue, fmtSpeed, fmtSpeedValue } = __mod_js_format_js;
 const { buildFocusPlots, decimalLabel, focusPlotCss, focusPlotScript, intervalsWithTimes, numberLabel } = __mod_js_focusplots_js;
 const { DEFAULT_HR_MIN } = __mod_js_plot_axis_js;
+const { isIndoorCyclingActivity } = __mod_js_activity_type_js;
 // Self-contained bike focus window for 2–4 rides.
+
 
 
 
@@ -12723,6 +12828,7 @@ function buildBikeCompareHtml(activities, {
     series: bikes.map((bike) => ({
       name: bike.activity.name,
       date: fmtDate(bike.activity.date),
+      indoor: isIndoorCyclingActivity(bike.activity),
       color: bike.color,
       dash: bike.dash,
       samples: bike.activity.samples || [],
@@ -15123,73 +15229,6 @@ function resolveComparisonSnapshot(snapshot, activities) {
 }
 
 return { activityKey, buildComparisonSnapshot, resolveComparisonSnapshot };
-})();
-const __mod_js_activity_type_js = (() => {
-const { sportLabel, titleCaseWords } = __mod_js_model_js;
-
-function isMultisportActivity(activity) {
-  if (activity?.sport) return activity.sport === 'multisport';
-  const sports = new Set(
-    (activity?.segments || [])
-      .filter((segment) => !segment.isTransition)
-      .map((segment) => segment.sport)
-      .filter(Boolean),
-  );
-  return sports.size > 1;
-}
-
-function isOpenWaterActivity(activity) {
-  if (activity?.sport !== 'swimming') return false;
-  const subSport = activity.session?.subSport
-    ?? activity.summary?.session?.subSport;
-  if (Number(subSport) === 18) return true;
-  return Boolean(
-    activity.summary?.swimSummary?.isOpenWater
-    || activity.swimSummary?.isOpenWater,
-  );
-}
-
-function isIndoorCyclingActivity(activity) {
-  if (activity?.sport === 'indoor_cycling') return true;
-  if (activity?.sport !== 'cycling') return false;
-  const subSport = activity.session?.subSport
-    ?? activity.summary?.session?.subSport;
-  return Number(subSport) === 5 || Number(subSport) === 6;
-}
-
-function isTrailRunningActivity(activity) {
-  if (activity?.sport === 'trail_running') return true;
-  if (activity?.sport !== 'running') return false;
-  const subSport = activity.session?.subSport
-    ?? activity.summary?.session?.subSport;
-  return Number(subSport) === 3;
-}
-
-function activityTypeKey(activity) {
-  if (isMultisportActivity(activity)) return 'multisport';
-  if (isOpenWaterActivity(activity)) return 'swimming:open-water';
-  if (isIndoorCyclingActivity(activity)) return 'cycling:indoor';
-  if (isTrailRunningActivity(activity)) return 'running:trail';
-  return activity?.sport || 'unknown';
-}
-
-function activityTypeLabel(activity) {
-  if (isMultisportActivity(activity)) return 'Multisport';
-  if (isOpenWaterActivity(activity)) return 'Open Water Swimming';
-  if (isIndoorCyclingActivity(activity)) return 'Indoor Cycling';
-  if (isTrailRunningActivity(activity)) return 'Trail Running';
-  if (activity?.sportLabel) return titleCaseWords(activity.sportLabel);
-  return activity?.sport ? sportLabel(activity.sport) : 'Unknown';
-}
-
-const GENERIC_SPORT_TYPE = /^sport[ _]\d+$/i;
-
-function isGenericActivityType(activity) {
-  return GENERIC_SPORT_TYPE.test(activityTypeKey(activity))
-    || GENERIC_SPORT_TYPE.test(activityTypeLabel(activity));
-}
-
-return { isMultisportActivity, isOpenWaterActivity, isIndoorCyclingActivity, isTrailRunningActivity, activityTypeKey, activityTypeLabel, isGenericActivityType };
 })();
 const __mod_js_main_js = (() => {
 const { parseFileBuffer } = __mod_js_parse_js;
