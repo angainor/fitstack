@@ -2,7 +2,7 @@
 
 import { parseFileBuffer } from './parse.js';
 import { normalizeActivity, isRunLike } from './model.js';
-import { activityMetadataFromIndex } from './metadata.js';
+import { activityMetadataFromIndex, applyIndexNames } from './metadata.js';
 import { makeDemoActivities } from './demo.js';
 import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
 import { activityVo2max } from './vo2max.js';
@@ -2236,12 +2236,8 @@ function buildRunCompareHtmlLegacy(first, second) {
     a: { route: firstRoute, duration: firstDuration, color: firstColor },
     b: { route: secondRoute, duration: secondDuration, color: secondColor },
   };
-  const tileUrl = dark
-    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-  const tileAttribution = dark
-    ? 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS user community'
-    : 'Tiles &copy; Esri &mdash; Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; OpenStreetMap contributors, and the GIS User Community';
+  const tileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+  const tileAttribution = 'Tiles &copy; Esri &mdash; Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; OpenStreetMap contributors, and the GIS User Community';
   const mapScript = hasMap ? `
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -2659,11 +2655,22 @@ function toast(message, kind = 'info') {
 
 async function readIndexMetadata(fileList) {
   const indexFile = fileList.find((file) => file.name.toLowerCase() === 'index.json');
-  if (!indexFile) return {};
+  if (indexFile) {
+    try {
+      return activityMetadataFromIndex(await indexFile.text());
+    } catch (error) {
+      console.warn('Could not read index.json metadata', error);
+    }
+  }
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return {};
   try {
-    return activityMetadataFromIndex(await indexFile.text());
-  } catch (error) {
-    console.warn('Could not read index.json metadata', error);
+    const response = await fetch(
+      new URL('data/activities/index.json', document.baseURI),
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return {};
+    return activityMetadataFromIndex(await response.text());
+  } catch {
     return {};
   }
 }
@@ -3201,6 +3208,7 @@ async function loadSelectedComparison() {
   setComparisonButtons();
   try {
     const comparison = await fetchComparison(slug);
+    applyIndexNames(comparison.state, await readIndexMetadata([]));
     pendingComparison = null;
     const summaryAdded = restoreSummaryActivities(comparison.state);
     let resolved = resolveComparisonSnapshot(comparison.state, state.activities);

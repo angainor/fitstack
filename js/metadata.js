@@ -19,3 +19,19 @@ export function activityMetadataFromIndex(text) {
   }
   return metadata;
 }
+
+export function applyIndexNames(snapshot, metadata) {
+  const entries = Array.isArray(snapshot?.activities) ? snapshot.activities : [];
+  let changed = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string') continue;
+    const name = metadata?.[entry.key]?.name;
+    if (!name) continue;
+    entry.name = name;
+    if (entry.summary && typeof entry.summary === 'object') {
+      entry.summary.name = name;
+    }
+    changed += 1;
+  }
+  return changed;
+}
