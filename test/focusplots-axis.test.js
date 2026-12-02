@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildFocusPlots } from '../js/focusplots.js';
+import { buildFocusPlots, focusPlotCss } from '../js/focusplots.js';
 
 const speed = {
   key: 'speed',
@@ -65,6 +65,39 @@ test('focus plots: all activities with distance keep the distance axis', () => {
   assert.match(html, /data-plot-axis="distance" aria-pressed="true"/);
   assert.doesNotMatch(html, /data-plot-axis="distance"[^>]*disabled/);
   assert.doesNotMatch(html, /No Speed data/);
+});
+
+test('focus plots: every activity has a legend checkbox', () => {
+  const html = buildFocusPlots({
+    sport: 'bike',
+    metrics: [speed],
+    series: [
+      series('A', '2025-12-07', [
+        { elapsed: 0, dist: 0, speed: 5 },
+        { elapsed: 10, dist: 100, speed: 6 },
+      ]),
+      series('B', '2026-01-27', [
+        { elapsed: 0, dist: 0, speed: 4 },
+        { elapsed: 10, dist: 90, speed: 5 },
+      ]),
+    ],
+  });
+
+  assert.match(html, /class="plot-legend-item" data-plot-series-item="0"/);
+  assert.match(html, /data-plot-series-toggle="0" checked/);
+  assert.match(html, /data-plot-series-toggle="1" checked/);
+  assert.match(html, /data-plot-series="0"/);
+  assert.match(html, /data-plot-series="1"/);
+
+  const css = focusPlotCss({
+    text: '#ffffff',
+    muted: '#94a3b8',
+    border: '#334155',
+    panel: '#0f172a',
+    panel2: '#162033',
+  });
+  assert.match(css, /\.plot-legend \{[^}]*flex-direction:column/);
+  assert.match(css, /\.plot-legend-item\.is-off/);
 });
 
 test('focus plots: indoor bike defaults to time but keeps distance selectable', () => {

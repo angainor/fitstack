@@ -8542,7 +8542,7 @@ function buildFocusPlots({
     );
 
     const overlays = [];
-    for (const item of validSeries) {
+    for (const [seriesIndex, item] of validSeries.entries()) {
       for (const interval of item.intervals) {
         const start = Number(interval.start);
         const end = Number(interval.end);
@@ -8553,13 +8553,14 @@ function buildFocusPlots({
         const type = String(interval.type || '');
         const fill = typeColors[type] || '#94a3b8';
         overlays.push(`<rect class="plot-overlay" data-plot-type="${escapeHtml(type)}"`
+          + ` data-plot-series="${seriesIndex}"`
           + ` x="${x1.toFixed(1)}" y="${PAD.top}" width="${(x2 - x1).toFixed(1)}"`
           + ` height="${PLOT_HEIGHT}" fill="${fill}" opacity="0.15"></rect>`);
       }
     }
 
     const lines = [];
-    for (const entry of pointsBySeries) {
+    for (const [seriesIndex, entry] of pointsBySeries.entries()) {
       const segments = [];
       let current = [];
       let lastTime = null;
@@ -8581,6 +8582,7 @@ function buildFocusPlots({
           ? ` stroke-dasharray="${entry.item.dash.join(' ')}"`
           : '';
         lines.push(`<polyline points="${coords}" fill="none" stroke="${entry.item.color}"`
+          + ` data-plot-series="${seriesIndex}"`
           + ' stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"'
           + `${dashAttr} vector-effect="non-scaling-stroke"></polyline>`);
       }
@@ -8726,13 +8728,16 @@ function buildFocusPlots({
     `<label class="column-filter"><input type="checkbox" data-plot-metric="${escapeHtml(metric.key)}" checked> `
     + `${escapeHtml(metric.short || metric.label)}</label>`
   )).join('');
-  const legend = validSeries.map((item) => {
+  const legend = validSeries.map((item, index) => {
     const dash = item.dash.length
       ? ` stroke-dasharray="${item.dash.join(' ')}"`
       : '';
-    return `<span><svg class="plot-swatch-line" viewBox="0 0 24 6" aria-hidden="true">`
+    return `<label class="plot-legend-item" data-plot-series-item="${index}">`
+      + `<input type="checkbox" data-plot-series-toggle="${index}" checked>`
+      + `<svg class="plot-swatch-line" viewBox="0 0 24 6" aria-hidden="true">`
       + `<line x1="1" y1="3" x2="23" y2="3" stroke="${item.color}"`
-      + ` stroke-width="2"${dash}></line></svg>${escapeHtml(item.name)}</span>`;
+      + ` stroke-width="2"${dash}></line></svg>`
+      + `<span>${escapeHtml(item.name)}</span></label>`;
   }).join('');
   const axisNote = hasDistance && !allHaveDistance
     ? '<span class="plot-axis-note">' + missingDistanceCount + ' '
@@ -8825,8 +8830,13 @@ function focusPlotCss(colors) {
   border-right:3px solid transparent; border-top:4px solid ${colors.muted};
   transform:translateY(-1px); pointer-events:none; }
 .plot-smoothing select:focus { outline:1px solid ${colors.text}; outline-offset:1px; }
-.plot-legend { display:flex; gap:14px; flex-wrap:wrap; margin:6px 0 4px;
-  color:${colors.muted}; font-size:10px; }
+.plot-legend { display:flex; flex-direction:column; align-items:flex-start;
+  gap:4px; margin:6px 0 8px; color:${colors.muted}; font-size:10px; }
+.plot-legend-item { display:inline-flex; align-items:center; gap:6px;
+  cursor:pointer; line-height:1.4; }
+.plot-legend-item input { margin:0; accent-color:${colors.text}; }
+.plot-legend-item .plot-swatch-line { margin-right:0; }
+.plot-legend-item.is-off { opacity:.45; }
 .plot-swatch { display:inline-block; width:12px; height:3px; border-radius:2px;
   margin-right:5px; vertical-align:2px; }
 .plot-swatch-line { width:24px; height:6px; margin-right:5px; vertical-align:middle; }
@@ -8956,6 +8966,23 @@ function focusPlotScript() {
     overlayToggle.addEventListener('change', applyOverlays);
     applyOverlays();
   }
+
+  const seriesToggles = [...document.querySelectorAll('[data-plot-series-toggle]')];
+  const seriesVisible = seriesToggles.map((input) => input.checked);
+  const applyLegendState = () => {
+    seriesToggles.forEach((input, index) => {
+      const item = input.closest('[data-plot-series-item]');
+      if (item) item.classList.toggle('is-off', !seriesVisible[index]);
+    });
+  };
+  seriesToggles.forEach((input, index) => {
+    input.addEventListener('change', () => {
+      seriesVisible[index] = input.checked;
+      applyLegendState();
+      for (const state of plotStates) state.render();
+    });
+  });
+  applyLegendState();
 
   const distanceAxisButton = document.querySelector('[data-plot-axis="distance"]');
   const plotDefaultAxis = document.querySelector('.plot-panel')?.dataset.defaultAxis || 'distance';
@@ -9217,7 +9244,8 @@ function focusPlotScript() {
       });
 
       overlaysGroup.replaceChildren();
-      for (const series of data.series) {
+      for (const [seriesIndex, series] of data.series.entries()) {
+        if (!seriesVisible[seriesIndex]) continue;
         for (const interval of series.intervals || []) {
           let x1;
           let x2;
@@ -9243,6 +9271,7 @@ function focusPlotScript() {
           overlaysGroup.append(makeSvg('rect', {
             class: 'plot-overlay',
             'data-plot-type': interval.type,
+            'data-plot-series': String(seriesIndex),
             x: x1.toFixed(1),
             y: plot.top,
             width: (x2 - x1).toFixed(1),
@@ -9255,7 +9284,8 @@ function focusPlotScript() {
       applyTypes();
 
       lines.replaceChildren();
-      for (const series of data.series) {
+      for (const [seriesIndex, series] of data.series.entries()) {
+        if (!seriesVisible[seriesIndex]) continue;
         if (useDistance && !hasSeriesDistance(series)) continue;
         const smoothed = plottedPoints(series);
         const points = smoothed.filter((point) => {
@@ -9284,6 +9314,7 @@ function focusPlotScript() {
             points: coords,
             fill: 'none',
             stroke: series.color,
+            'data-plot-series': String(seriesIndex),
             'stroke-width': '1.6',
             'stroke-linejoin': 'round',
             'stroke-linecap': 'round',
@@ -9330,7 +9361,8 @@ function focusPlotScript() {
         ? formatDistance(value, data.maxDistance)
         : clock(value);
       tooltip.append(head);
-      for (const series of data.series) {
+      for (const [seriesIndex, series] of data.series.entries()) {
+        if (!seriesVisible[seriesIndex]) continue;
         if (useDistance && !hasSeriesDistance(series)) continue;
         const smoothed = plottedPoints(series);
         const points = smoothed.filter((point) => {
@@ -9461,7 +9493,8 @@ function focusPlotScript() {
         + ((Math.max(view.min, Math.min(view.max, value)) - view.min)
           / (view.max - view.min)) * plotWidth
       );
-      for (const series of data.series) {
+      for (const [seriesIndex, series] of data.series.entries()) {
+        if (!seriesVisible[seriesIndex]) continue;
         if (useDistance && !hasSeriesDistance(series)) continue;
         const points = series.points || [];
         if (!points.length) continue;
