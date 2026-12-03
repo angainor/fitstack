@@ -534,13 +534,14 @@ const TREND_CARDS = {
     maxId: 'cycling-vo2max-trend-max',
     sport: 'cycling',
     valueKey: 'cyclingVo2max',
-    active: false,
+    active: true,
     clipId: 'cycling-vo2max-trend-clip',
     ariaLabel: 'Cycling VO2max over time with dots and 30-day average',
     tooltipLabel: 'Cycling VO2max',
     legendNoun: 'cycling activities',
     emptyNoValue: 'No cycling activities with a VO2max value match the table filters.',
-    emptyNoActive: null,
+    emptyNoActive: (active, total) => 'No active cycling activities are visible in the selected filters'
+      + ` (${active} active of ${total} cycling activities).`,
   },
 };
 
@@ -1943,13 +1944,13 @@ function openActivityEditor(activity) {
     ? activity.originalDistance
     : stats.distance;
   const effective = Number.isFinite(stats.distance) ? stats.distance : recorded;
-  const isRunning = activity.sport === 'running';
+  const isVo2maxSport = activity.sport === 'running' || activity.sport === 'cycling';
   fields.name.textContent = `${activity.name} · ${activityTypeLabel(activity)} · ${fmtDate(activity.date)}`;
-  fields.vo2Row.hidden = !isRunning;
+  fields.vo2Row.hidden = !isVo2maxSport;
   fields.vo2.checked = activity.vo2maxActive !== false;
-  fields.vo2Note.textContent = isRunning
-    ? 'The value stays in the table; unchecking keeps this run out of the VO2max trend and averages.'
-    : 'VO2max applies to running activities only. Only the distance can be overridden here.';
+  fields.vo2Note.textContent = isVo2maxSport
+    ? 'The value stays in the table; unchecking keeps this activity out of the VO2max trend and averages.'
+    : 'VO2max applies to running and cycling activities only. Only the distance can be overridden here.';
   fields.distance.value = Number.isFinite(effective)
     ? (effective / 1000).toFixed(3)
     : '';
@@ -2034,7 +2035,7 @@ async function saveActivityEditor(event) {
   const distanceM = Math.round(distanceKm * 1000);
   const existing = activityOverride(activity) || {};
   const next = {};
-  if (activity.sport === 'running') {
+  if (activity.sport === 'running' || activity.sport === 'cycling') {
     if (!fields.vo2.checked) next.vo2maxActive = false;
   } else if (existing.vo2maxActive === false) {
     next.vo2maxActive = false;
