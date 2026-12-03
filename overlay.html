@@ -6035,7 +6035,116 @@ function activityVo2max(activity, maxHr, options = {}) {
   });
 }
 
-return { DEFAULT_ELEVATION_CORRECTION, effectiveVo2max, activityVo2max };
+const WINDOW_START_SECONDS = 15 * 60;
+const WINDOW_SECONDS = 10 * 60;
+const WINDOW_STEP_SECONDS = 60;
+const WINDOW_MIN_SAMPLES = 30;
+
+function runningSamples(activity) {
+  const samples = [];
+  for (const sample of activity?.samples || []) {
+    let elapsed = Number(sample?.elapsed);
+    if (!Number.isFinite(elapsed)) {
+      const t = Number(sample?.t);
+      if (!Number.isFinite(t)) continue;
+      elapsed = Math.abs(t) > 1e11 ? t / 1000 : t;
+    }
+    const dist = Number(sample?.dist);
+    if (!Number.isFinite(elapsed) || !Number.isFinite(dist)) continue;
+    const hr = Number(sample?.hr);
+    const alt = Number(sample?.alt);
+    samples.push({
+      elapsed,
+      dist,
+      hr: Number.isFinite(hr) && hr > 0 ? hr : null,
+      alt: Number.isFinite(alt) ? alt : null,
+    });
+  }
+  samples.sort((a, b) => a.elapsed - b.elapsed);
+  return samples;
+}
+
+function windowElevation(samples) {
+  let ascent = 0;
+  let descent = 0;
+  let previous = null;
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.alt)) continue;
+    if (previous !== null) {
+      const delta = sample.alt - previous;
+      if (delta > 0) ascent += delta;
+      else descent -= delta;
+    }
+    previous = sample.alt;
+  }
+  return { ascent, descent };
+}
+
+function runningVo2maxWindows(activity, {
+  maxHr,
+  startAfterSeconds = WINDOW_START_SECONDS,
+  windowSeconds = WINDOW_SECONDS,
+  stepSeconds = WINDOW_STEP_SECONDS,
+  ...options
+} = {}) {
+  const empty = { seconds: windowSeconds, count: 0, mean: null, min: null, max: null };
+  const samples = runningSamples(activity);
+  if (samples.length < WINDOW_MIN_SAMPLES || !Number.isFinite(maxHr) || maxHr <= 0) {
+    return empty;
+  }
+  const firstStart = samples[0].elapsed + startAfterSeconds;
+  const lastTime = samples[samples.length - 1].elapsed;
+  const values = [];
+  let index = 0;
+
+  for (let start = firstStart; start + windowSeconds <= lastTime; start += stepSeconds) {
+    while (index < samples.length && samples[index].elapsed < start) index += 1;
+    let end = index;
+    let first = null;
+    let last = null;
+    let hrSum = 0;
+    let hrCount = 0;
+    const windowSamples = [];
+    while (end < samples.length && samples[end].elapsed <= start + windowSeconds) {
+      const sample = samples[end];
+      if (!first) first = sample;
+      last = sample;
+      windowSamples.push(sample);
+      if (Number.isFinite(sample.hr)) {
+        hrSum += sample.hr;
+        hrCount += 1;
+      }
+      end += 1;
+    }
+    if (!first || !last || windowSamples.length < WINDOW_MIN_SAMPLES || !hrCount) continue;
+    const distance = last.dist - first.dist;
+    const duration = last.elapsed - first.elapsed;
+    if (!(distance > 0) || !(duration > 0)) continue;
+    const elevation = windowElevation(windowSamples);
+    const value = effectiveVo2max({
+      distanceMeters: distance,
+      durationSeconds: duration,
+      avgHr: hrSum / hrCount,
+      maxHr,
+      ascentM: elevation.ascent,
+      descentM: elevation.descent,
+      ...options,
+    });
+    if (Number.isFinite(value) && value > 0) values.push(value);
+  }
+
+  if (!values.length) return empty;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return {
+    seconds: windowSeconds,
+    count: values.length,
+    mean,
+    min: Math.min(...values),
+    max: Math.max(...values),
+  };
+}
+
+return { DEFAULT_ELEVATION_CORRECTION, effectiveVo2max, activityVo2max, runningVo2maxWindows };
 })();
 const __mod_js_cycling_vo2max_js = (() => {
 // Effective cycling VO2max from power and HR for cycling efforts.
@@ -10382,7 +10491,7 @@ return { buildRunWorkoutLaps, buildSwimWorkoutIntervals };
 })();
 const __mod_js_runcompare_js = (() => {
 const { activityDuration, buildRunLaps, buildRunRoute, RUN_INTERVAL_LABELS, RUN_INTERVAL_ORDER } = __mod_js_run_js;
-const { effectiveVo2max } = __mod_js_vo2max_js;
+const { effectiveVo2max, runningVo2maxWindows } = __mod_js_vo2max_js;
 const { maxHrAt } = __mod_js_athlete_profile_js;
 const { deviceLabel } = __mod_js_device_js;
 const { displayCadence, escapeHtml, fmtDate, fmtDistance, fmtDistanceValue, fmtDuration, fmtElevation, fmtPaceOrSpeed, fmtPaceValue } = __mod_js_format_js;
@@ -10423,6 +10532,20 @@ function buildRunCompareHtml(activities, {
     const workout = template ? buildRunWorkoutLaps(activity, template) : null;
     const laps = workout?.laps?.length ? workout : buildRunLaps(activity);
     const maxHr = maxHrAt(athleteProfile, activity.date);
+    const stats = activity.stats || {};
+    const wholeVo2max = effectiveVo2max({
+      distanceMeters: stats.distance,
+      durationSeconds: stats.duration,
+      avgHr: stats.avgHr,
+      maxHr,
+      ascentM: stats.elevationGain,
+      descentM: stats.elevationLoss,
+      ...(vo2maxSettings || {}),
+    });
+    const rollingVo2max = runningVo2maxWindows(activity, {
+      maxHr,
+      ...(vo2maxSettings || {}),
+    });
     const lapsWithVo2max = {
       ...laps,
       laps: laps.laps.map((lap) => ({
@@ -10447,6 +10570,8 @@ function buildRunCompareHtml(activities, {
       dash: [...(entry?.dash || activity.dash || [])],
       laps: lapsWithVo2max,
       maxHr,
+      wholeVo2max,
+      rollingVo2max,
       duration: activityDuration(activity) ?? activity.stats?.duration ?? 0,
       route: buildRunRoute(activity),
     };
@@ -10694,6 +10819,41 @@ function buildRunCompareHtml(activities, {
     + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
     + '<th data-col="cadence" title="steps per minute">Cadence <span class="th-unit">[spm]</span></th>'
     + (hasStride ? '<th data-col="stride" title="metres per step">Stride <span class="th-unit">[m]</span></th>' : '');
+  const vo2maxValue = (value) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+  const vo2maxRows = runs.map((run) => {
+    const rolling = run.rollingVo2max || { count: 0, mean: null, min: null, max: null };
+    return `<tr>
+      <td class="activity-cell" rowspan="2">
+        <span class="dot" style="background:${run.color}"></span>
+        ${escapeHtml(run.activity.name)} <span class="muted">· ${escapeHtml(fmtDate(run.activity.date))}</span>
+      </td>
+      <td class="vo2max-method">Whole activity</td>
+      <td class="vo2max-value">${vo2maxValue(run.wholeVo2max)}</td>
+      <td class="vo2max-empty">—</td>
+      <td class="vo2max-empty">—</td>
+      <td class="vo2max-detail">${escapeHtml(fmtDistance(runDistance(run)))} · ${escapeHtml(fmtDuration(run.duration))}</td>
+    </tr>
+    <tr>
+      <td class="vo2max-method">10-min rolling</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.mean)}</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.min)}</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.max)}</td>
+      <td class="vo2max-detail" title="10-minute windows start after 15:00; 1-minute step">${rolling.count} windows</td>
+    </tr>`;
+  }).join('');
+  const vo2maxBlock = `<section class="panel vo2max-panel">
+    <h2>Effective Running VO2max</h2>
+    <p class="sub">Whole-activity and 10-minute rolling estimates from pace, HR and elevation. Rolling windows start after 15 minutes and step every minute.</p>
+    <div class="table-wrap"><table class="summary-table run-vo2max-table">
+      <thead><tr><th>Activity</th><th>Estimate</th>
+      <th>Mean <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Min <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Max <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Windows / detail</th></tr></thead>
+      <tbody>${vo2maxRows}</tbody>
+    </table></div>
+    <p class="vo2max-note">Whole activity uses recorded distance, duration, heart rate and elevation; rolling windows use the sample stream. Estimates, not lab values.</p>
+  </section>`;
   const athleteCards = runs.map((run) => {
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === run.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
@@ -11030,6 +11190,13 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   font-weight:400; text-transform:none; letter-spacing:0;
 }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
+.vo2max-panel { margin-top:0; margin-bottom:18px; }
+.run-vo2max-table { min-width:680px; }
+.run-vo2max-table .vo2max-method { text-align:left; white-space:nowrap; }
+.run-vo2max-table .vo2max-value { font-size:13px; font-weight:650; }
+.run-vo2max-table .vo2max-empty { color:${colors.muted}; }
+.run-vo2max-table .vo2max-detail { text-align:left; color:${colors.muted}; white-space:nowrap; }
+.vo2max-note { margin:8px 0 0; color:${colors.muted}; font-size:10px; line-height:1.5; }
 .lap-table .summary-row td, .lap-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
   border-top: 1px solid ${colors.border};
@@ -11101,6 +11268,7 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 <h1>${runCount === 1 ? escapeHtml(activities[0].name) : 'Run comparison'}</h1>
 <p class="sub">${runCount} ${runNoun} · laps or workout intervals · real elapsed-time route playback</p></header>
 <div class="athletes">${athleteCards}</div>
+${vo2maxBlock}
 ${mapSection}
 ${plotSection}
 <section class="panel">

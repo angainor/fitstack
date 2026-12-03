@@ -7,7 +7,7 @@ import {
   RUN_INTERVAL_LABELS,
   RUN_INTERVAL_ORDER,
 } from './run.js';
-import { effectiveVo2max } from './vo2max.js';
+import { effectiveVo2max, runningVo2maxWindows } from './vo2max.js';
 import { maxHrAt } from './athlete-profile.js';
 import { deviceLabel } from './device.js';
 import {
@@ -60,6 +60,20 @@ export function buildRunCompareHtml(activities, {
     const workout = template ? buildRunWorkoutLaps(activity, template) : null;
     const laps = workout?.laps?.length ? workout : buildRunLaps(activity);
     const maxHr = maxHrAt(athleteProfile, activity.date);
+    const stats = activity.stats || {};
+    const wholeVo2max = effectiveVo2max({
+      distanceMeters: stats.distance,
+      durationSeconds: stats.duration,
+      avgHr: stats.avgHr,
+      maxHr,
+      ascentM: stats.elevationGain,
+      descentM: stats.elevationLoss,
+      ...(vo2maxSettings || {}),
+    });
+    const rollingVo2max = runningVo2maxWindows(activity, {
+      maxHr,
+      ...(vo2maxSettings || {}),
+    });
     const lapsWithVo2max = {
       ...laps,
       laps: laps.laps.map((lap) => ({
@@ -84,6 +98,8 @@ export function buildRunCompareHtml(activities, {
       dash: [...(entry?.dash || activity.dash || [])],
       laps: lapsWithVo2max,
       maxHr,
+      wholeVo2max,
+      rollingVo2max,
       duration: activityDuration(activity) ?? activity.stats?.duration ?? 0,
       route: buildRunRoute(activity),
     };
@@ -331,6 +347,41 @@ export function buildRunCompareHtml(activities, {
     + '<th data-col="hr">HR <span class="th-unit">[bpm]</span></th>'
     + '<th data-col="cadence" title="steps per minute">Cadence <span class="th-unit">[spm]</span></th>'
     + (hasStride ? '<th data-col="stride" title="metres per step">Stride <span class="th-unit">[m]</span></th>' : '');
+  const vo2maxValue = (value) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+  const vo2maxRows = runs.map((run) => {
+    const rolling = run.rollingVo2max || { count: 0, mean: null, min: null, max: null };
+    return `<tr>
+      <td class="activity-cell" rowspan="2">
+        <span class="dot" style="background:${run.color}"></span>
+        ${escapeHtml(run.activity.name)} <span class="muted">· ${escapeHtml(fmtDate(run.activity.date))}</span>
+      </td>
+      <td class="vo2max-method">Whole activity</td>
+      <td class="vo2max-value">${vo2maxValue(run.wholeVo2max)}</td>
+      <td class="vo2max-empty">—</td>
+      <td class="vo2max-empty">—</td>
+      <td class="vo2max-detail">${escapeHtml(fmtDistance(runDistance(run)))} · ${escapeHtml(fmtDuration(run.duration))}</td>
+    </tr>
+    <tr>
+      <td class="vo2max-method">10-min rolling</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.mean)}</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.min)}</td>
+      <td class="vo2max-value">${vo2maxValue(rolling.max)}</td>
+      <td class="vo2max-detail" title="10-minute windows start after 15:00; 1-minute step">${rolling.count} windows</td>
+    </tr>`;
+  }).join('');
+  const vo2maxBlock = `<section class="panel vo2max-panel">
+    <h2>Effective Running VO2max</h2>
+    <p class="sub">Whole-activity and 10-minute rolling estimates from pace, HR and elevation. Rolling windows start after 15 minutes and step every minute.</p>
+    <div class="table-wrap"><table class="summary-table run-vo2max-table">
+      <thead><tr><th>Activity</th><th>Estimate</th>
+      <th>Mean <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Min <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Max <span class="th-unit">[mL/kg/min]</span></th>
+      <th>Windows / detail</th></tr></thead>
+      <tbody>${vo2maxRows}</tbody>
+    </table></div>
+    <p class="vo2max-note">Whole activity uses recorded distance, duration, heart rate and elevation; rolling windows use the sample stream. Estimates, not lab values.</p>
+  </section>`;
   const athleteCards = runs.map((run) => {
     const templateOptions = templates.map((template) => (
       `<option value="${escapeHtml(template.slug)}"${template.slug === run.templateSlug ? ' selected' : ''}>${escapeHtml(template.name)}</option>`
@@ -667,6 +718,13 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   font-weight:400; text-transform:none; letter-spacing:0;
 }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
+.vo2max-panel { margin-top:0; margin-bottom:18px; }
+.run-vo2max-table { min-width:680px; }
+.run-vo2max-table .vo2max-method { text-align:left; white-space:nowrap; }
+.run-vo2max-table .vo2max-value { font-size:13px; font-weight:650; }
+.run-vo2max-table .vo2max-empty { color:${colors.muted}; }
+.run-vo2max-table .vo2max-detail { text-align:left; color:${colors.muted}; white-space:nowrap; }
+.vo2max-note { margin:8px 0 0; color:${colors.muted}; font-size:10px; line-height:1.5; }
 .lap-table .summary-row td, .lap-table .summary-row th {
   background: rgba(148, 163, 184, 0.08);
   border-top: 1px solid ${colors.border};
@@ -738,6 +796,7 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 <h1>${runCount === 1 ? escapeHtml(activities[0].name) : 'Run comparison'}</h1>
 <p class="sub">${runCount} ${runNoun} · laps or workout intervals · real elapsed-time route playback</p></header>
 <div class="athletes">${athleteCards}</div>
+${vo2maxBlock}
 ${mapSection}
 ${plotSection}
 <section class="panel">

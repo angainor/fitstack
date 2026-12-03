@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { effectiveVo2max, activityVo2max } from '../js/vo2max.js';
+import { effectiveVo2max, activityVo2max, runningVo2maxWindows } from '../js/vo2max.js';
 import { maxHrAt } from '../js/athlete-profile.js';
 
 test('effective VO2max: Daniels-Gilbert pace/HR model', () => {
@@ -63,4 +63,34 @@ test('maxHrAt interpolates between dated entries and clamps at the ends', () => 
   assert.equal(maxHrAt(profile, '2025-12-31'), 180);
   assert.equal(maxHrAt(profile, '2026-01-02'), 185);
   assert.equal(maxHrAt(profile, '2026-01-04'), 190);
+});
+
+test('running VO2max windows start after 15 minutes and report the 10-minute spread', () => {
+  const samples = [];
+  for (let elapsed = 0; elapsed < 2700; elapsed += 1) {
+    samples.push({
+      elapsed,
+      dist: elapsed * 3,
+      hr: 150,
+      alt: 100,
+    });
+  }
+  const result = runningVo2maxWindows({ samples }, { maxHr: 190 });
+
+  assert.equal(result.seconds, 600);
+  assert.equal(result.count, 20);
+  assert.ok(Number.isFinite(result.mean));
+  assert.ok(Math.abs(result.min - result.mean) < 1e-9);
+  assert.ok(Math.abs(result.max - result.mean) < 1e-9);
+});
+
+test('running VO2max windows need enough sample time', () => {
+  const samples = [];
+  for (let elapsed = 0; elapsed < 1500; elapsed += 1) {
+    samples.push({ elapsed, dist: elapsed * 3, hr: 150 });
+  }
+  const result = runningVo2maxWindows({ samples }, { maxHr: 190 });
+
+  assert.equal(result.count, 0);
+  assert.equal(result.mean, null);
 });

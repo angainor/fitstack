@@ -66,4 +66,35 @@ test('run comparison: type filters, column toggles and interval lengths', () => 
   assert.match(html, /data-lap-types="warmup"/);
   assert.match(html, /data-lap-types="run"/);
   assert.match(html, /data-lap-type="rest"/);
+  assert.match(html, /Effective Running VO2max/);
+  assert.match(html, /Whole activity/);
+  assert.match(html, /10-min rolling/);
+  assert.match(html, /rowspan="2"/);
+  assert.match(html, /0 windows/);
+});
+
+test('run comparison: shows 10-minute rolling VO2max windows', () => {
+  const run = makeRun('Long run', [
+    {
+      distance: 8100, timer: 2700, intensity: 0, avgHr: 150,
+      avgCadence: 90, totalCycles: 4050,
+    },
+  ]);
+  run.samples = Array.from({ length: 2700 }, (_, elapsed) => ({
+    elapsed,
+    dist: elapsed * 3,
+    hr: 150,
+    alt: 100,
+  }));
+
+  const html = buildRunCompareHtml([run], {
+    athleteProfile: {
+      maxHrHistory: [{ date: '2026-01-01', maxHr: 190 }],
+    },
+  });
+
+  assert.match(html, /Effective Running VO2max/);
+  assert.match(html, /20 windows/);
+  assert.match(html, /Whole activity/);
+  assert.match(html, /10-min rolling/);
 });
