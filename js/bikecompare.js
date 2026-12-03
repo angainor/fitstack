@@ -29,11 +29,85 @@ import {
 import { DEFAULT_HR_MIN } from './plot-axis.js';
 import { isIndoorCyclingActivity } from './activity-type.js';
 
+export function buildCyclingVo2maxBlock(bikes, estimates) {
+  const lookup = estimates instanceof Map
+    ? estimates
+    : new Map(Object.entries(estimates || {}));
+  const estimated = bikes.filter((bike) => lookup.has(bike.activity?.id));
+  if (!estimated.length) return '';
+  const value = (number) => (Number.isFinite(number) ? number.toFixed(1) : '—');
+  const rows = estimated.map((bike) => {
+    const estimate = lookup.get(bike.activity.id) || {};
+    const efforts = estimate.efforts || [];
+    const average = estimate.average || {};
+    const windows = Array.isArray(estimate.windows) ? estimate.windows : [];
+    const rolling = windows.find((entry) => entry.seconds === 600)
+      || { count: 0, mean: null, min: null, max: null };
+    const acsmTitle = estimate.acsmSource === 'average'
+      ? ' title="Whole-activity session average; no 5-min steady window"'
+      : (estimate.reasons?.acsm
+        ? ` title="${escapeHtml(estimate.reasons.acsm)}"` : '');
+    let steadyMethod = '5-min steady';
+    let steadyDetail = 'No steady window';
+    if (efforts.length) {
+      const best = efforts.reduce((a, b) => (b.power > a.power ? b : a), efforts[0]);
+      steadyDetail = `${efforts.length} × ${fmtDuration(best.duration)} @ `
+        + `${Math.round(best.power)} W / ${Math.round(best.hr)} bpm`;
+    } else if (estimate.acsmSource === 'average'
+      && Number.isFinite(average.power) && Number.isFinite(average.hr)) {
+      steadyMethod = 'Session average';
+      steadyDetail = 'Whole-activity average @ '
+        + `${Math.round(average.power)} W / ${Math.round(average.hr)} bpm`;
+    }
+    const rollingCount = Number.isFinite(rolling.count) ? rolling.count : 0;
+    return '<tr>'
+      + '<td class="activity-cell" rowspan="2">'
+      + `<span class="dot" style="background:${bike.color}"></span>`
+      + `${escapeHtml(bike.activity.name)} `
+      + `<span class="muted">· ${fmtDate(bike.activity.date)}</span></td>`
+      + `<td class="vo2max-method">${steadyMethod}</td>`
+      + `<td class="vo2max-value"${acsmTitle}>${value(estimate.acsm)}</td>`
+      + '<td class="vo2max-empty">—</td>'
+      + '<td class="vo2max-empty">—</td>'
+      + `<td class="vo2max-efforts">${escapeHtml(steadyDetail)}</td>`
+      + '</tr>'
+      + '<tr>'
+      + '<td class="vo2max-method">10-min rolling</td>'
+      + `<td class="vo2max-value">${value(rolling.mean)}</td>`
+      + `<td class="vo2max-value">${value(rolling.min)}</td>`
+      + `<td class="vo2max-value">${value(rolling.max)}</td>`
+      + `<td class="vo2max-efforts" title="10-minute windows start after 15:00; 1-minute step">`
+      + `${rollingCount} windows</td>`
+      + '</tr>';
+  }).join('');
+  const note = 'Both estimates use body weight, resting HR and the max HR on the activity date; '
+    + 'they are not lab values. '
+    + 'The steady estimate is the median of the highest-power 5-min steady windows; '
+    + 'when none qualify, it falls back to the whole-activity average. '
+    + 'The 10-min rolling estimate starts after 15 minutes, steps every minute, and '
+    + 'reports the mean, min and max across its windows. '
+    + 'Activities without power and HR show no estimate.';
+  return '<section class="panel vo2max-panel">'
+    + '<h2>Effective Cycling VO2max</h2>'
+    + '<p class="sub">Cycling activities with power and HR. '
+    + 'ACSM + HR reserve from 5-minute steady windows and 10-minute rolling windows.</p>'
+    + '<div class="table-wrap"><table class="summary-table vo2max-table">'
+    + '<thead><tr><th>Activity</th><th>Estimate</th>'
+    + '<th>Mean <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Min <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Windows / detail</th></tr></thead>'
+    + `<tbody>${rows}</tbody></table></div>`
+    + `<p class="vo2max-note">${note}</p>`
+    + '</section>';
+}
+
 export function buildBikeCompareHtml(activities, {
   dark = false,
   palette = [],
   templates = [],
   attachments = {},
+  cyclingVo2max = new Map(),
 } = {}) {
   const bikes = activities.map((activity, index) => {
     const activityKey = activity.sourceName || activity.name || activity.id;
@@ -54,6 +128,7 @@ export function buildBikeCompareHtml(activities, {
       route: buildRunRoute(activity),
     };
   });
+  const vo2maxBlock = buildCyclingVo2maxBlock(bikes, cyclingVo2max);
   const colors = dark ? {
     bg: '#0b0f14', panel: '#131a23', panel2: '#0f151d', border: '#222c38',
     text: '#e6edf3', muted: '#8b949e',
@@ -560,6 +635,13 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   font-weight:400; text-transform:none; letter-spacing:0;
 }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
+.vo2max-panel { margin-top:0; margin-bottom:18px; }
+.vo2max-table { min-width:780px; }
+.vo2max-table .vo2max-method { text-align:left; white-space:nowrap; }
+.vo2max-table .vo2max-value { font-size:13px; font-weight:650; }
+.vo2max-table .vo2max-empty { color:${colors.muted}; }
+.vo2max-table .vo2max-efforts { text-align:left; color:${colors.muted}; white-space:nowrap; }
+.vo2max-note { margin:8px 0 0; color:${colors.muted}; font-size:10px; line-height:1.5; }
 .type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
   border-radius:999px; font-size:9px; font-weight:600; }
 .type-auto { color:#38bdf8; }
@@ -623,6 +705,7 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 <h1>${rideCount === 1 ? escapeHtml(activities[0].name) : 'Bike comparison'}</h1>
 <p class="sub">${rideCount} ${rideNoun} · workout intervals · outdoor route playback</p></header>
 <div class="athletes">${cards}</div>
+${vo2maxBlock}
 ${mapSection}
 ${plotSection}
 <section class="panel">

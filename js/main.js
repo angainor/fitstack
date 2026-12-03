@@ -6,6 +6,7 @@ import { activityMetadataFromIndex, applyIndexNames } from './metadata.js';
 import { makeDemoActivities } from './demo.js';
 import { loadAthleteProfile, maxHrAt } from './athlete-profile.js';
 import { activityVo2max } from './vo2max.js';
+import { cyclingVo2maxFromAverages, cyclingVo2maxWindows, estimateCyclingVo2max } from './cycling-vo2max.js';
 import { buildVo2maxTrend } from './vo2max-trend.js';
 import { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } from './settings.js';
 import {
@@ -503,10 +504,55 @@ function trendLineMarkup(samples, step, className, xFor, yFor) {
     + '"></polyline>').join('');
 }
 
-function renderVo2maxTrend() {
-  const stage = document.querySelector('#vo2max-trend-stage');
-  const box = document.querySelector('#vo2max-trend');
-  const tooltip = document.querySelector('#vo2max-trend-tooltip');
+const TREND_CARDS = {
+  running: {
+    stageId: 'vo2max-trend-stage',
+    chartId: 'vo2max-trend',
+    tooltipId: 'vo2max-trend-tooltip',
+    dateMinId: 'vo2max-trend-date-min',
+    dateMaxId: 'vo2max-trend-date-max',
+    minId: 'vo2max-trend-min',
+    maxId: 'vo2max-trend-max',
+    sport: 'running',
+    valueKey: 'vo2max',
+    active: true,
+    clipId: 'vo2max-trend-clip',
+    ariaLabel: 'Running VO2max over time with dots and 30-day average',
+    tooltipLabel: 'Run VO2max',
+    legendNoun: 'runs',
+    emptyNoValue: 'No running activities with a VO2max value match the table filters.',
+    emptyNoActive: (active, total) => 'No active runs are visible in the selected filters'
+      + ` (${active} active of ${total} runs).`,
+  },
+  cycling: {
+    stageId: 'cycling-vo2max-trend-stage',
+    chartId: 'cycling-vo2max-trend',
+    tooltipId: 'cycling-vo2max-trend-tooltip',
+    dateMinId: 'cycling-vo2max-trend-date-min',
+    dateMaxId: 'cycling-vo2max-trend-date-max',
+    minId: 'cycling-vo2max-trend-min',
+    maxId: 'cycling-vo2max-trend-max',
+    sport: 'cycling',
+    valueKey: 'cyclingVo2max',
+    active: false,
+    clipId: 'cycling-vo2max-trend-clip',
+    ariaLabel: 'Cycling VO2max over time with dots and 30-day average',
+    tooltipLabel: 'Cycling VO2max',
+    legendNoun: 'cycling activities',
+    emptyNoValue: 'No cycling activities with a VO2max value match the table filters.',
+    emptyNoActive: null,
+  },
+};
+
+function renderVo2maxTrend(card) {
+  if (!card || !card.stageId) {
+    renderVo2maxTrend(TREND_CARDS.running);
+    renderVo2maxTrend(TREND_CARDS.cycling);
+    return;
+  }
+  const stage = document.querySelector(`#${card.stageId}`);
+  const box = document.querySelector(`#${card.chartId}`);
+  const tooltip = document.querySelector(`#${card.tooltipId}`);
   if (!stage || !box) return;
   if (tooltip) {
     tooltip.hidden = true;
@@ -517,26 +563,35 @@ function renderVo2maxTrend() {
   const wasHidden = stage.hidden;
   stage.hidden = false;
   if (wasHidden) void stage.offsetWidth;
-  const running = filteredActivities().filter((activity) => (
-    activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
+  const withValue = filteredActivities().filter((activity) => (
+    activity.sport === card.sport
+    && Number.isFinite(activity.stats?.[card.valueKey])
   ));
-  const activities = running.filter((activity) => activity.vo2maxActive !== false);
-  const data = buildVo2maxTrend(activities);
+  const activities = card.active
+    ? withValue.filter((activity) => activity.vo2maxActive !== false)
+    : withValue;
+  const data = buildVo2maxTrend(activities, {
+    sport: card.sport,
+    valueKey: card.valueKey,
+  });
   if (!data.points.length) {
-    box.innerHTML = running.length
-      ? '<p class="trend-empty">No active runs are visible in the selected filters'
-        + ` (${activities.length} active of ${running.length} runs).`
-        + ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button></p>'
-      : '<p class="trend-empty">No running activities with a VO2max value match the table filters.</p>';
+    const empty = withValue.length && card.active
+      ? card.emptyNoActive(activities.length, withValue.length)
+      : card.emptyNoValue;
+    box.innerHTML = `<p class="trend-empty">${empty}`
+      + (withValue.length
+        ? ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button>'
+        : '')
+      + '</p>';
     box.querySelector('[data-clear-trend-range]')?.addEventListener('click', () => {
       for (const selector of [
-        '#vo2max-trend-date-min', '#vo2max-trend-date-max',
-        '#vo2max-trend-min', '#vo2max-trend-max',
+        `#${card.dateMinId}`, `#${card.dateMaxId}`,
+        `#${card.minId}`, `#${card.maxId}`,
       ]) {
         const input = document.querySelector(selector);
         if (input) input.value = '';
       }
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     });
     return;
   }
@@ -550,8 +605,8 @@ function renderVo2maxTrend() {
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const single = data.maxDay === data.minDay;
-  const dateMinInput = document.querySelector('#vo2max-trend-date-min');
-  const dateMaxInput = document.querySelector('#vo2max-trend-date-max');
+  const dateMinInput = document.querySelector(`#${card.dateMinId}`);
+  const dateMaxInput = document.querySelector(`#${card.dateMaxId}`);
   const customDateMin = trendDayFromDateValue(dateMinInput?.value);
   const customDateMax = trendDayFromDateValue(dateMaxInput?.value);
   const hasDateMin = Number.isFinite(customDateMin);
@@ -595,8 +650,8 @@ function renderVo2maxTrend() {
     yMax += pad;
   }
 
-  const minInput = document.querySelector('#vo2max-trend-min');
-  const maxInput = document.querySelector('#vo2max-trend-max');
+  const minInput = document.querySelector(`#${card.minId}`);
+  const maxInput = document.querySelector(`#${card.maxId}`);
   const hasMin = Boolean(minInput && minInput.value.trim() !== '');
   const hasMax = Boolean(maxInput && maxInput.value.trim() !== '');
   const customMin = hasMin ? Number(minInput.value) : NaN;
@@ -615,7 +670,7 @@ function renderVo2maxTrend() {
       if (yMin >= yMax) yMin = yMax - 1;
     }
   }
-  const clipId = 'vo2max-trend-clip';
+  const clipId = card.clipId;
   const yFor = (value) => top
     + ((yMax - value) / Math.max(0.001, yMax - yMin)) * plotHeight;
 
@@ -654,13 +709,13 @@ function renderVo2maxTrend() {
     yFor,
   );
   const legendMarkup = '<div class="trend-legend">'
-    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} runs</span>`
+    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} ${card.legendNoun}</span>`
     + '<span><i class="trend-key trend-key-rolling"></i>30-day average</span>'
     + '</div>';
 
   box.innerHTML = `<svg class="trend-svg" width="${width}" height="${height}"`
     + ` viewBox="0 0 ${width} ${height}"`
-    + ` role="img" aria-label="VO2max over time with dots and 30-day average">`
+    + ` role="img" aria-label="${card.ariaLabel}">`
     + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
     + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
     + `<g>${grid.join('')}</g>`
@@ -692,12 +747,12 @@ function renderVo2maxTrend() {
       const min = Math.min(startDay, endDay);
       if (dateMinInput) dateMinInput.value = isoDay(min);
       if (dateMaxInput) dateMaxInput.value = isoDay(min + span);
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     };
     const clearRange = () => {
       if (dateMinInput) dateMinInput.value = '';
       if (dateMaxInput) dateMaxInput.value = '';
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     };
     const hideGuide = () => {
       guideLine?.classList.remove('is-visible');
@@ -813,7 +868,7 @@ function renderVo2maxTrend() {
       if (!tooltip) return;
       tooltip.innerHTML = `<div class="trend-tt-date">${escapeHtml(fmtDate(point.activity.date))}</div>`
         + `<div class="trend-tt-name">${escapeHtml(point.activity.name)}</div>`
-        + '<div class="trend-tt-row"><span>Run VO2max</span>'
+        + `<div class="trend-tt-row"><span>${card.tooltipLabel}</span>`
         + `<b>${point.value.toFixed(1)}</b></div>`
         + '<div class="trend-tt-row"><span>30-day average</span>'
         + `<b>${Number.isFinite(rolling?.value) ? rolling.value.toFixed(1) : '—'}</b></div>`;
@@ -1598,6 +1653,18 @@ async function renderBikeCompareWindow() {
   } catch (error) {
     console.warn('Workout templates unavailable', error);
   }
+  const athleteProfile = await loadAthleteProfile().catch(() => null);
+  const cyclingVo2max = new Map();
+  for (const activity of selected) {
+    const options = {
+      weightKg: athleteProfile?.weightKg,
+      restingHr: athleteProfile?.restingHr,
+      maxHr: maxHrAt(athleteProfile, activity.date),
+    };
+    const estimate = estimateCyclingVo2max(activity, options);
+    estimate.windows = cyclingVo2maxWindows(activity, options);
+    cyclingVo2max.set(activity.id, estimate);
+  }
   const win = context.win;
   win.document.open();
   win.document.write(buildBikeCompareHtml(selected, {
@@ -1605,6 +1672,7 @@ async function renderBikeCompareWindow() {
     palette: activeFocusPalette(),
     templates: workoutData.templates,
     attachments: workoutData.attachments,
+    cyclingVo2max,
   }));
   win.document.close();
   win.focus();
@@ -2007,6 +2075,28 @@ function applyLoadedOverride(activity, athleteProfile, settings) {
   return true;
 }
 
+function applyCyclingSummaryVo2max(activity, athleteProfile) {
+  if (!activity || activity.sport !== 'cycling') return;
+  const stats = activity.stats;
+  if (!stats) return;
+  const session = activity.session || {};
+  const power = Number.isFinite(stats.avgPower)
+    ? stats.avgPower
+    : (Number.isFinite(session.avgPower) ? session.avgPower : null);
+  const hr = Number.isFinite(stats.avgHr)
+    ? stats.avgHr
+    : (Number.isFinite(session.avgHr) ? session.avgHr : null);
+  const value = cyclingVo2maxFromAverages({
+    power,
+    hr,
+    weightKg: athleteProfile?.weightKg,
+    restingHr: athleteProfile?.restingHr,
+    maxHr: maxHrAt(athleteProfile, activity.date),
+  });
+  if (Number.isFinite(value)) stats.cyclingVo2max = value;
+  else delete stats.cyclingVo2max;
+}
+
 async function applyAllActivityOverrides() {
   await loadActivityOverrides();
   const [athleteProfile, { settings }] = await Promise.all([
@@ -2016,17 +2106,22 @@ async function applyAllActivityOverrides() {
   const options = vo2maxOptions(settings);
   for (const activity of state.activities) {
     applyLoadedOverride(activity, athleteProfile, settings);
-    if (activity.sport !== 'running') continue;
-    const value = activityVo2max(
-      activity,
-      maxHrAt(athleteProfile, activity.date),
-      options,
-    );
-    if (Number.isFinite(value)) {
-      activity.stats = activity.stats || {};
-      activity.stats.vo2max = value;
+    if (activity.sport === 'running') {
+      const value = activityVo2max(
+        activity,
+        maxHrAt(athleteProfile, activity.date),
+        options,
+      );
+      if (Number.isFinite(value)) {
+        activity.stats = activity.stats || {};
+        activity.stats.vo2max = value;
+      }
+    } else if (activity.sport === 'cycling') {
+      applyCyclingSummaryVo2max(activity, athleteProfile);
     }
-    if (activity.summary) activity.summary = buildActivitySummary(activity);
+    if (activity.summary && (activity.sport === 'running' || activity.sport === 'cycling')) {
+      activity.summary = buildActivitySummary(activity);
+    }
   }
 }
 
@@ -2732,6 +2827,8 @@ async function handleFiles(fileList) {
               maxHrAt(athleteProfile, activity.date),
               vo2maxOptions(settings),
             );
+          } else if (activity.sport === 'cycling') {
+            applyCyclingSummaryVo2max(activity, athleteProfile);
           }
           activity.summary = buildActivitySummary(activity);
           activity.detailLoaded = true;
@@ -3334,7 +3431,9 @@ function bindEvents() {
   }
   document.querySelector('#activity-editor-form')?.addEventListener('submit', saveActivityEditor);
   document.querySelector('#activity-editor-clear')?.addEventListener('click', clearActivityEditorOverride);
-  for (const input of document.querySelectorAll('#vo2max-trend-stage input')) {
+  for (const input of document.querySelectorAll(
+    '#vo2max-trend-stage input, #cycling-vo2max-trend-stage input',
+  )) {
     input.addEventListener('input', renderVo2maxTrend);
     input.addEventListener('change', renderVo2maxTrend);
   }

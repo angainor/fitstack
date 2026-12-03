@@ -283,6 +283,42 @@
           <div id="vo2max-trend-tooltip" class="trend-tooltip" hidden></div>
         </section>
 
+        <section id="cycling-vo2max-trend-stage" class="card chart-card trend-card" hidden>
+          <div class="card-head trend-head">
+            <div>
+              <h2>Cycling VO2max trend</h2>
+              <p class="muted small">One dot per cycling activity matching the table filters,
+                with the 30-day duration-weighted average. Whole-activity power/HR estimate.</p>
+              <p class="controls-hint">Drag to zoom · scroll to zoom · double-click to reset.</p>
+            </div>
+            <div class="trend-ranges">
+              <div class="trend-range" role="group" aria-label="X-axis date limits">
+                <span>X</span>
+                <input id="cycling-vo2max-trend-date-min"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Earliest date on the X-axis">
+                <span aria-hidden="true">–</span>
+                <input id="cycling-vo2max-trend-date-max"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Latest date on the X-axis">
+              </div>
+              <div class="trend-range" role="group" aria-label="Cycling VO2max Y-axis limits">
+                <span>Y</span>
+                <input id="cycling-vo2max-trend-min" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="min"
+                  aria-label="Cycling VO2max Y-axis minimum">
+                <span aria-hidden="true">–</span>
+                <input id="cycling-vo2max-trend-max" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="max"
+                  aria-label="Cycling VO2max Y-axis maximum">
+                <span class="trend-range-unit">mL/kg/min</span>
+              </div>
+            </div>
+          </div>
+          <div id="cycling-vo2max-trend" class="trend-chart"></div>
+          <div id="cycling-vo2max-trend-tooltip" class="trend-tooltip" hidden></div>
+        </section>
+
         <section id="chart-stage" class="card chart-card" hidden>
           <div class="card-head">
             <div>

@@ -37,6 +37,27 @@ test('VO2max trend: excludes non-runs and missing values', () => {
   assert.equal(data.rolling[0].value, 40);
 });
 
+test('VO2max trend: a cycling series uses cyclingVo2max', () => {
+  const data = buildVo2maxTrend([
+    {
+      sport: 'cycling',
+      date: '2026-01-01T10:00:00Z',
+      stats: { cyclingVo2max: 40, duration: 600 },
+    },
+    {
+      sport: 'cycling',
+      date: '2026-01-11T10:00:00Z',
+      stats: { cyclingVo2max: 50, duration: 300 },
+    },
+    activity('2026-01-11', 60, 300),
+  ], { sport: 'cycling', valueKey: 'cyclingVo2max' });
+  assert.equal(data.points.length, 2);
+  const day = Date.UTC(2026, 0, 11) / DAY_MS;
+  const rolling = data.rolling.find((point) => point.day === day);
+  assert.ok(rolling);
+  assert.ok(Math.abs(rolling.value - (40 * 600 + 50 * 300) / 900) < 1e-9);
+});
+
 test('VO2max trend: empty input produces no points', () => {
   const data = buildVo2maxTrend([]);
   assert.equal(data.points.length, 0);

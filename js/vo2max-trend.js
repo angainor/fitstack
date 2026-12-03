@@ -25,10 +25,12 @@ function weightedMean(points, day, windowDays) {
 export function buildVo2maxTrend(activities, {
   windowDays = DEFAULT_WINDOW_DAYS,
   maxSampleDays = MAX_SAMPLE_DAYS,
+  sport = 'running',
+  valueKey = 'vo2max',
 } = {}) {
   const points = (Array.isArray(activities) ? activities : [])
-    .filter((activity) => activity?.sport === 'running'
-      && Number.isFinite(activity.stats?.vo2max))
+    .filter((activity) => activity?.sport === sport
+      && Number.isFinite(activity.stats?.[valueKey]))
     .map((activity) => {
       const ms = Date.parse(activity.date);
       if (!Number.isFinite(ms)) return null;
@@ -37,7 +39,7 @@ export function buildVo2maxTrend(activities, {
         activity,
         ms,
         day: dayOf(ms),
-        value: activity.stats.vo2max,
+        value: activity.stats[valueKey],
         weight: Number.isFinite(duration) && duration > 0 ? duration : 1,
       };
     })

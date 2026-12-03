@@ -2933,6 +2933,42 @@ body.is-activity-editor-open {
           <div id="vo2max-trend-tooltip" class="trend-tooltip" hidden></div>
         </section>
 
+        <section id="cycling-vo2max-trend-stage" class="card chart-card trend-card" hidden>
+          <div class="card-head trend-head">
+            <div>
+              <h2>Cycling VO2max trend</h2>
+              <p class="muted small">One dot per cycling activity matching the table filters,
+                with the 30-day duration-weighted average. Whole-activity power/HR estimate.</p>
+              <p class="controls-hint">Drag to zoom · scroll to zoom · double-click to reset.</p>
+            </div>
+            <div class="trend-ranges">
+              <div class="trend-range" role="group" aria-label="X-axis date limits">
+                <span>X</span>
+                <input id="cycling-vo2max-trend-date-min"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Earliest date on the X-axis">
+                <span aria-hidden="true">–</span>
+                <input id="cycling-vo2max-trend-date-max"
+                  class="trend-range-input trend-date-input" type="date"
+                  aria-label="Latest date on the X-axis">
+              </div>
+              <div class="trend-range" role="group" aria-label="Cycling VO2max Y-axis limits">
+                <span>Y</span>
+                <input id="cycling-vo2max-trend-min" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="min"
+                  aria-label="Cycling VO2max Y-axis minimum">
+                <span aria-hidden="true">–</span>
+                <input id="cycling-vo2max-trend-max" class="trend-range-input" type="number"
+                  step="0.1" inputmode="decimal" placeholder="max"
+                  aria-label="Cycling VO2max Y-axis maximum">
+                <span class="trend-range-unit">mL/kg/min</span>
+              </div>
+            </div>
+          </div>
+          <div id="cycling-vo2max-trend" class="trend-chart"></div>
+          <div id="cycling-vo2max-trend-tooltip" class="trend-tooltip" hidden></div>
+        </section>
+
         <section id="chart-stage" class="card chart-card" hidden>
           <div class="card-head">
             <div>
@@ -6001,6 +6037,344 @@ function activityVo2max(activity, maxHr, options = {}) {
 
 return { DEFAULT_ELEVATION_CORRECTION, effectiveVo2max, activityVo2max };
 })();
+const __mod_js_cycling_vo2max_js = (() => {
+// Effective cycling VO2max from power and HR for cycling efforts.
+// ACSM leg-cycling oxygen cost plus heart-rate reserve, on 5-minute steady
+// windows or on rolling 10-minute windows.
+
+const DEFAULT_MIN_WINDOW_SECONDS = 300;
+const DEFAULT_MAX_POWER_CV = 0.08;
+const DEFAULT_MAX_POWER_DRIFT = 0.03;
+const DEFAULT_MAX_HR_RANGE = 15;
+const DEFAULT_MIN_POWER_W = 30;
+const MIN_SAMPLES = 30;
+const MAX_SAMPLE_GAP_SECONDS = 10;
+const VO2_REST = 3.5;
+
+function finite(value) {
+  return Number.isFinite(value);
+}
+
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function normalizeSamples(activity) {
+  const points = [];
+  for (const sample of activity?.samples || []) {
+    const t = Number.isFinite(Number(sample?.t))
+      ? Number(sample.t)
+      : Number(sample?.elapsed);
+    const power = Number(sample?.power);
+    const hr = Number(sample?.hr);
+    if (!finite(t) || !finite(power) || power <= 0 || !finite(hr) || hr <= 0) {
+      continue;
+    }
+    points.push({ t, power, hr });
+  }
+  points.sort((a, b) => a.t - b.t);
+  if (points.length > 1) {
+    const gaps = [];
+    for (let index = 1; index < points.length; index += 1) {
+      const gap = points[index].t - points[index - 1].t;
+      if (gap > 0) gaps.push(gap);
+    }
+    gaps.sort((a, b) => a - b);
+    const medianGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+    // FIT sample timestamps are commonly epoch milliseconds; the test and
+    // some TCX parsers use seconds. Normalize the whole series to seconds.
+    const scale = Math.abs(points[0].t) > 1e11 || medianGap >= 100 ? 1000 : 1;
+    if (scale !== 1) {
+      for (const point of points) point.t /= scale;
+    }
+  }
+  return points;
+}
+
+function windowStats(points, start, end) {
+  let powerSum = 0;
+  let powerSquareSum = 0;
+  let hrSum = 0;
+  let hrMin = Infinity;
+  let hrMax = -Infinity;
+  let maxGap = 0;
+  for (let index = start; index <= end; index += 1) {
+    const point = points[index];
+    powerSum += point.power;
+    powerSquareSum += point.power * point.power;
+    hrSum += point.hr;
+    hrMin = Math.min(hrMin, point.hr);
+    hrMax = Math.max(hrMax, point.hr);
+    if (index > start) {
+      maxGap = Math.max(maxGap, point.t - points[index - 1].t);
+    }
+  }
+  const count = end - start + 1;
+  const power = powerSum / count;
+  const variance = Math.max(0, powerSquareSum / count - power * power);
+  const bucket = Math.max(1, Math.min(30, Math.floor(count / 4)));
+  let firstPower = 0;
+  let lastPower = 0;
+  for (let index = start; index < start + bucket; index += 1) {
+    firstPower += points[index].power;
+  }
+  for (let index = end - bucket + 1; index <= end; index += 1) {
+    lastPower += points[index].power;
+  }
+  return {
+    power,
+    hr: hrSum / count,
+    powerCv: power > 0 ? Math.sqrt(variance) / power : Infinity,
+    powerDrift: power > 0
+      ? Math.abs(lastPower / bucket - firstPower / bucket) / power
+      : Infinity,
+    hrRange: hrMax - hrMin,
+    maxGap,
+    count,
+  };
+}
+
+function pushEffort(efforts, effort, mergeWindow = DEFAULT_MIN_WINDOW_SECONDS) {
+  const previous = efforts[efforts.length - 1];
+  if (previous
+    && effort.start - previous.end <= mergeWindow
+    && Math.abs(effort.power - previous.power) < 10) {
+    efforts[efforts.length - 1] = effort;
+  } else {
+    efforts.push(effort);
+  }
+}
+
+function steadyCyclingEfforts(activity, {
+  minDuration = DEFAULT_MIN_WINDOW_SECONDS,
+  maxPowerCv = DEFAULT_MAX_POWER_CV,
+  maxPowerDrift = DEFAULT_MAX_POWER_DRIFT,
+  maxHrRange = DEFAULT_MAX_HR_RANGE,
+} = {}) {
+  const points = normalizeSamples(activity);
+  if (points.length < MIN_SAMPLES) return [];
+  const efforts = [];
+  let start = 0;
+  let lastSteady = null;
+
+  for (let end = 0; end < points.length; end += 1) {
+    while (start < end && points[end].t - points[start].t > minDuration) {
+      start += 1;
+    }
+    const span = points[end].t - points[start].t;
+    let stats = null;
+    if (span >= minDuration - 1 && end - start + 1 >= MIN_SAMPLES) {
+      stats = windowStats(points, start, end);
+    }
+    const steady = Boolean(stats)
+      && stats.power >= DEFAULT_MIN_POWER_W
+      && stats.powerCv <= maxPowerCv
+      && stats.powerDrift <= maxPowerDrift
+      && stats.hrRange <= maxHrRange
+      && stats.maxGap <= MAX_SAMPLE_GAP_SECONDS;
+
+    if (steady) {
+      lastSteady = {
+        start: points[end].t - minDuration,
+        end: points[end].t,
+        duration: minDuration,
+        power: stats.power,
+        hr: stats.hr,
+      };
+    } else if (lastSteady) {
+      pushEffort(efforts, lastSteady, minDuration);
+      lastSteady = null;
+    }
+  }
+  if (lastSteady) pushEffort(efforts, lastSteady, minDuration);
+  return efforts;
+}
+
+function activityAverages(activity) {
+  const stats = activity?.stats || {};
+  const session = activity?.session || {};
+  const power = finite(stats.avgPower) ? stats.avgPower
+    : finite(session.avgPower) ? session.avgPower : null;
+  const hr = finite(stats.avgHr) ? stats.avgHr
+    : finite(session.avgHr) ? session.avgHr : null;
+  return { power, hr };
+}
+
+function cyclingVo2maxFromAverages({
+  power,
+  hr,
+  weightKg,
+  restingHr,
+  maxHr,
+  correctionFactor = 1,
+} = {}) {
+  if (!finite(power) || power <= 0
+    || !finite(hr) || hr <= 0
+    || !finite(weightKg) || weightKg <= 0
+    || !finite(restingHr) || restingHr <= 0
+    || !finite(maxHr) || maxHr <= restingHr) {
+    return null;
+  }
+  const hrr = (hr - restingHr) / (maxHr - restingHr);
+  if (hrr < 0.35 || hrr > 0.95) return null;
+  const vo2 = 10.8 * power / weightKg + 7;
+  const value = VO2_REST + (vo2 - VO2_REST) / hrr;
+  if (!finite(value) || value <= 0) return null;
+  const factor = finite(correctionFactor) ? correctionFactor : 1;
+  return value * factor;
+}
+
+function cyclingVo2maxWindows(activity, {
+  weightKg,
+  restingHr,
+  maxHr,
+  correctionFactor = 1,
+  startAfterSeconds = 900,
+  stepSeconds = 60,
+  lengths = [600],
+} = {}) {
+  const empty = lengths.map((seconds) => ({
+    seconds, count: 0, mean: null, min: null, max: null,
+  }));
+  const points = normalizeSamples(activity);
+  if (points.length < 2
+    || !finite(weightKg) || weightKg <= 0
+    || !finite(restingHr) || restingHr <= 0
+    || !finite(maxHr) || maxHr <= restingHr) {
+    return empty;
+  }
+  const factor = finite(correctionFactor) ? correctionFactor : 1;
+  const firstStart = points[0].t + startAfterSeconds;
+  const lastTime = points[points.length - 1].t;
+
+  return lengths.map((seconds) => {
+    const values = [];
+    let index = 0;
+    for (let start = firstStart; start + seconds <= lastTime; start += stepSeconds) {
+      while (index < points.length && points[index].t < start) index += 1;
+      let end = index;
+      let powerSum = 0;
+      let hrSum = 0;
+      let count = 0;
+      while (end < points.length && points[end].t <= start + seconds) {
+        powerSum += points[end].power;
+        hrSum += points[end].hr;
+        count += 1;
+        end += 1;
+      }
+      if (count < 30) continue;
+      const power = powerSum / count;
+      const hr = hrSum / count;
+      const hrr = (hr - restingHr) / (maxHr - restingHr);
+      if (hrr < 0.35 || hrr > 0.95) continue;
+      const vo2 = 10.8 * power / weightKg + 7;
+      const value = VO2_REST + (vo2 - VO2_REST) / hrr;
+      if (finite(value) && value > 0) values.push(value * factor);
+    }
+    if (!values.length) {
+      return { seconds, count: 0, mean: null, min: null, max: null };
+    }
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    return {
+      seconds,
+      count: values.length,
+      mean,
+      min: Math.min(...values),
+      max: Math.max(...values),
+    };
+  });
+}
+
+function estimateCyclingVo2max(activity, {
+  weightKg,
+  restingHr,
+  maxHr,
+  correctionFactor = 1,
+  minDuration = DEFAULT_MIN_WINDOW_SECONDS,
+  maxPowerCv = DEFAULT_MAX_POWER_CV,
+  maxHrRange = DEFAULT_MAX_HR_RANGE,
+} = {}) {
+  const efforts = steadyCyclingEfforts(activity, {
+    minDuration, maxPowerCv, maxHrRange,
+  });
+  const result = {
+    acsm: null,
+    efforts,
+    acsmEfforts: [],
+    average: null,
+    acsmSource: null,
+    reasons: {},
+  };
+  if (!finite(weightKg) || weightKg <= 0) {
+    result.reasons.acsm = 'Add body weight in Athlete';
+    return result;
+  }
+  if (!finite(maxHr) || maxHr <= 0) {
+    result.reasons.acsm = 'Add max HR in Athlete';
+    return result;
+  }
+
+  const factor = finite(correctionFactor) ? correctionFactor : 1;
+  if (!efforts.length) {
+    const average = activityAverages(activity);
+    result.average = average;
+    if (!finite(restingHr) || restingHr <= 0 || maxHr <= restingHr) {
+      result.reasons.acsm = 'Add resting HR in Athlete';
+    } else if (!finite(average.power) || average.power <= 0
+      || !finite(average.hr) || average.hr <= 0) {
+      result.reasons.acsm = 'No steady window and no session average power/HR';
+    } else {
+      const hrr = (average.hr - restingHr) / (maxHr - restingHr);
+      if (hrr < 0.35 || hrr > 0.95) {
+        result.reasons.acsm = 'Session average is outside the aerobic HR range';
+      } else {
+        const vo2 = 10.8 * average.power / weightKg + 7;
+        const value = VO2_REST + (vo2 - VO2_REST) / hrr;
+        if (finite(value) && value > 0) {
+          result.acsm = value * factor;
+          result.acsmSource = 'average';
+        } else {
+          result.reasons.acsm = 'No usable session average';
+        }
+      }
+    }
+    return result;
+  }
+
+  if (finite(restingHr) && restingHr > 0 && maxHr > restingHr) {
+    const estimates = [];
+    for (const effort of efforts) {
+      const hrr = (effort.hr - restingHr) / (maxHr - restingHr);
+      if (hrr < 0.35 || hrr > 0.95) continue;
+      const vo2 = 10.8 * effort.power / weightKg + 7;
+      const value = VO2_REST + (vo2 - VO2_REST) / hrr;
+      if (finite(value) && value > 0) {
+        estimates.push({ value, effort });
+      }
+    }
+    if (estimates.length) {
+      estimates.sort((a, b) => b.effort.power - a.effort.power);
+      const used = estimates.slice(0, Math.max(1, Math.ceil(estimates.length / 2)));
+      result.acsm = median(used.map((entry) => entry.value)) * factor;
+      result.acsmSource = 'steady';
+      result.acsmEfforts = used.map((entry) => entry.effort);
+    } else {
+      result.reasons.acsm = 'No steady effort in the aerobic HR range';
+    }
+  } else {
+    result.reasons.acsm = 'Add resting HR in Athlete';
+  }
+
+  return result;
+}
+
+return { steadyCyclingEfforts, cyclingVo2maxFromAverages, cyclingVo2maxWindows, estimateCyclingVo2max };
+})();
 const __mod_js_vo2max_trend_js = (() => {
 const DAY_MS = 86400000;
 const DEFAULT_WINDOW_DAYS = 30;
@@ -6029,10 +6403,12 @@ function weightedMean(points, day, windowDays) {
 function buildVo2maxTrend(activities, {
   windowDays = DEFAULT_WINDOW_DAYS,
   maxSampleDays = MAX_SAMPLE_DAYS,
+  sport = 'running',
+  valueKey = 'vo2max',
 } = {}) {
   const points = (Array.isArray(activities) ? activities : [])
-    .filter((activity) => activity?.sport === 'running'
-      && Number.isFinite(activity.stats?.vo2max))
+    .filter((activity) => activity?.sport === sport
+      && Number.isFinite(activity.stats?.[valueKey]))
     .map((activity) => {
       const ms = Date.parse(activity.date);
       if (!Number.isFinite(ms)) return null;
@@ -6041,7 +6417,7 @@ function buildVo2maxTrend(activities, {
         activity,
         ms,
         day: dayOf(ms),
-        value: activity.stats.vo2max,
+        value: activity.stats[valueKey],
         weight: Number.isFinite(duration) && duration > 0 ? duration : 1,
       };
     })
@@ -12432,11 +12808,85 @@ const { isIndoorCyclingActivity } = __mod_js_activity_type_js;
 
 
 
+function buildCyclingVo2maxBlock(bikes, estimates) {
+  const lookup = estimates instanceof Map
+    ? estimates
+    : new Map(Object.entries(estimates || {}));
+  const estimated = bikes.filter((bike) => lookup.has(bike.activity?.id));
+  if (!estimated.length) return '';
+  const value = (number) => (Number.isFinite(number) ? number.toFixed(1) : '—');
+  const rows = estimated.map((bike) => {
+    const estimate = lookup.get(bike.activity.id) || {};
+    const efforts = estimate.efforts || [];
+    const average = estimate.average || {};
+    const windows = Array.isArray(estimate.windows) ? estimate.windows : [];
+    const rolling = windows.find((entry) => entry.seconds === 600)
+      || { count: 0, mean: null, min: null, max: null };
+    const acsmTitle = estimate.acsmSource === 'average'
+      ? ' title="Whole-activity session average; no 5-min steady window"'
+      : (estimate.reasons?.acsm
+        ? ` title="${escapeHtml(estimate.reasons.acsm)}"` : '');
+    let steadyMethod = '5-min steady';
+    let steadyDetail = 'No steady window';
+    if (efforts.length) {
+      const best = efforts.reduce((a, b) => (b.power > a.power ? b : a), efforts[0]);
+      steadyDetail = `${efforts.length} × ${fmtDuration(best.duration)} @ `
+        + `${Math.round(best.power)} W / ${Math.round(best.hr)} bpm`;
+    } else if (estimate.acsmSource === 'average'
+      && Number.isFinite(average.power) && Number.isFinite(average.hr)) {
+      steadyMethod = 'Session average';
+      steadyDetail = 'Whole-activity average @ '
+        + `${Math.round(average.power)} W / ${Math.round(average.hr)} bpm`;
+    }
+    const rollingCount = Number.isFinite(rolling.count) ? rolling.count : 0;
+    return '<tr>'
+      + '<td class="activity-cell" rowspan="2">'
+      + `<span class="dot" style="background:${bike.color}"></span>`
+      + `${escapeHtml(bike.activity.name)} `
+      + `<span class="muted">· ${fmtDate(bike.activity.date)}</span></td>`
+      + `<td class="vo2max-method">${steadyMethod}</td>`
+      + `<td class="vo2max-value"${acsmTitle}>${value(estimate.acsm)}</td>`
+      + '<td class="vo2max-empty">—</td>'
+      + '<td class="vo2max-empty">—</td>'
+      + `<td class="vo2max-efforts">${escapeHtml(steadyDetail)}</td>`
+      + '</tr>'
+      + '<tr>'
+      + '<td class="vo2max-method">10-min rolling</td>'
+      + `<td class="vo2max-value">${value(rolling.mean)}</td>`
+      + `<td class="vo2max-value">${value(rolling.min)}</td>`
+      + `<td class="vo2max-value">${value(rolling.max)}</td>`
+      + `<td class="vo2max-efforts" title="10-minute windows start after 15:00; 1-minute step">`
+      + `${rollingCount} windows</td>`
+      + '</tr>';
+  }).join('');
+  const note = 'Both estimates use body weight, resting HR and the max HR on the activity date; '
+    + 'they are not lab values. '
+    + 'The steady estimate is the median of the highest-power 5-min steady windows; '
+    + 'when none qualify, it falls back to the whole-activity average. '
+    + 'The 10-min rolling estimate starts after 15 minutes, steps every minute, and '
+    + 'reports the mean, min and max across its windows. '
+    + 'Activities without power and HR show no estimate.';
+  return '<section class="panel vo2max-panel">'
+    + '<h2>Effective Cycling VO2max</h2>'
+    + '<p class="sub">Cycling activities with power and HR. '
+    + 'ACSM + HR reserve from 5-minute steady windows and 10-minute rolling windows.</p>'
+    + '<div class="table-wrap"><table class="summary-table vo2max-table">'
+    + '<thead><tr><th>Activity</th><th>Estimate</th>'
+    + '<th>Mean <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Min <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Max <span class="th-unit">[mL/kg/min]</span></th>'
+    + '<th>Windows / detail</th></tr></thead>'
+    + `<tbody>${rows}</tbody></table></div>`
+    + `<p class="vo2max-note">${note}</p>`
+    + '</section>';
+}
+
 function buildBikeCompareHtml(activities, {
   dark = false,
   palette = [],
   templates = [],
   attachments = {},
+  cyclingVo2max = new Map(),
 } = {}) {
   const bikes = activities.map((activity, index) => {
     const activityKey = activity.sourceName || activity.name || activity.id;
@@ -12457,6 +12907,7 @@ function buildBikeCompareHtml(activities, {
       route: buildRunRoute(activity),
     };
   });
+  const vo2maxBlock = buildCyclingVo2maxBlock(bikes, cyclingVo2max);
   const colors = dark ? {
     bg: '#0b0f14', panel: '#131a23', panel2: '#0f151d', border: '#222c38',
     text: '#e6edf3', muted: '#8b949e',
@@ -12963,6 +13414,13 @@ dd { margin:2px 0 0; font-size:13px; font-weight:600; font-variant-numeric:tabul
   font-weight:400; text-transform:none; letter-spacing:0;
 }
 .summary-table .summary-row td { background: rgba(148, 163, 184, 0.08); }
+.vo2max-panel { margin-top:0; margin-bottom:18px; }
+.vo2max-table { min-width:780px; }
+.vo2max-table .vo2max-method { text-align:left; white-space:nowrap; }
+.vo2max-table .vo2max-value { font-size:13px; font-weight:650; }
+.vo2max-table .vo2max-empty { color:${colors.muted}; }
+.vo2max-table .vo2max-efforts { text-align:left; color:${colors.muted}; white-space:nowrap; }
+.vo2max-note { margin:8px 0 0; color:${colors.muted}; font-size:10px; line-height:1.5; }
 .type-badge { display:inline-block; padding:1px 5px; border:1px solid currentColor;
   border-radius:999px; font-size:9px; font-weight:600; }
 .type-auto { color:#38bdf8; }
@@ -13026,6 +13484,7 @@ footer { margin-top:22px; color:${colors.muted}; font-size:10px; }
 <h1>${rideCount === 1 ? escapeHtml(activities[0].name) : 'Bike comparison'}</h1>
 <p class="sub">${rideCount} ${rideNoun} · workout intervals · outdoor route playback</p></header>
 <div class="athletes">${cards}</div>
+${vo2maxBlock}
 ${mapSection}
 ${plotSection}
 <section class="panel">
@@ -13216,7 +13675,7 @@ ${mapScript}
 </body></html>`;
 }
 
-return { buildBikeCompareHtml };
+return { buildCyclingVo2maxBlock, buildBikeCompareHtml };
 })();
 const __mod_js_multisportcompare_js = (() => {
 const { buildRunLaps, buildRunRoute } = __mod_js_run_js;
@@ -15270,6 +15729,7 @@ const { activityMetadataFromIndex, applyIndexNames } = __mod_js_metadata_js;
 const { makeDemoActivities } = __mod_js_demo_js;
 const { loadAthleteProfile, maxHrAt } = __mod_js_athlete_profile_js;
 const { activityVo2max } = __mod_js_vo2max_js;
+const { cyclingVo2maxFromAverages, cyclingVo2maxWindows, estimateCyclingVo2max } = __mod_js_cycling_vo2max_js;
 const { buildVo2maxTrend } = __mod_js_vo2max_trend_js;
 const { loadSettings, normalizeSettings, persistSettings, vo2maxOptions } = __mod_js_settings_js;
 const { loadActivityOverrides, applyActivityOverride, activityOverride, clearActivityOverride, getActivityOverrides, persistActivityOverrides } = __mod_js_activity_overrides_js;
@@ -15291,6 +15751,7 @@ const { activityTypeKey, activityTypeLabel, isGenericActivityType, isMultisportA
 const { activityDuration, buildRunLaps, buildRunRoute } = __mod_js_run_js;
 const { fmtDuration, fmtDistance, fmtDistanceValue, fmtPaceValue, fmtSpeedValue, fmtElevationValue, fmtPaceOrSpeed, fmtDate, fmtDelta, fmtElevation, fmtSwimPace, displayCadence, escapeHtml } = __mod_js_format_js;
 // UI state and DOM wiring.
+
 
 
 
@@ -15761,10 +16222,55 @@ function trendLineMarkup(samples, step, className, xFor, yFor) {
     + '"></polyline>').join('');
 }
 
-function renderVo2maxTrend() {
-  const stage = document.querySelector('#vo2max-trend-stage');
-  const box = document.querySelector('#vo2max-trend');
-  const tooltip = document.querySelector('#vo2max-trend-tooltip');
+const TREND_CARDS = {
+  running: {
+    stageId: 'vo2max-trend-stage',
+    chartId: 'vo2max-trend',
+    tooltipId: 'vo2max-trend-tooltip',
+    dateMinId: 'vo2max-trend-date-min',
+    dateMaxId: 'vo2max-trend-date-max',
+    minId: 'vo2max-trend-min',
+    maxId: 'vo2max-trend-max',
+    sport: 'running',
+    valueKey: 'vo2max',
+    active: true,
+    clipId: 'vo2max-trend-clip',
+    ariaLabel: 'Running VO2max over time with dots and 30-day average',
+    tooltipLabel: 'Run VO2max',
+    legendNoun: 'runs',
+    emptyNoValue: 'No running activities with a VO2max value match the table filters.',
+    emptyNoActive: (active, total) => 'No active runs are visible in the selected filters'
+      + ` (${active} active of ${total} runs).`,
+  },
+  cycling: {
+    stageId: 'cycling-vo2max-trend-stage',
+    chartId: 'cycling-vo2max-trend',
+    tooltipId: 'cycling-vo2max-trend-tooltip',
+    dateMinId: 'cycling-vo2max-trend-date-min',
+    dateMaxId: 'cycling-vo2max-trend-date-max',
+    minId: 'cycling-vo2max-trend-min',
+    maxId: 'cycling-vo2max-trend-max',
+    sport: 'cycling',
+    valueKey: 'cyclingVo2max',
+    active: false,
+    clipId: 'cycling-vo2max-trend-clip',
+    ariaLabel: 'Cycling VO2max over time with dots and 30-day average',
+    tooltipLabel: 'Cycling VO2max',
+    legendNoun: 'cycling activities',
+    emptyNoValue: 'No cycling activities with a VO2max value match the table filters.',
+    emptyNoActive: null,
+  },
+};
+
+function renderVo2maxTrend(card) {
+  if (!card || !card.stageId) {
+    renderVo2maxTrend(TREND_CARDS.running);
+    renderVo2maxTrend(TREND_CARDS.cycling);
+    return;
+  }
+  const stage = document.querySelector(`#${card.stageId}`);
+  const box = document.querySelector(`#${card.chartId}`);
+  const tooltip = document.querySelector(`#${card.tooltipId}`);
   if (!stage || !box) return;
   if (tooltip) {
     tooltip.hidden = true;
@@ -15775,26 +16281,35 @@ function renderVo2maxTrend() {
   const wasHidden = stage.hidden;
   stage.hidden = false;
   if (wasHidden) void stage.offsetWidth;
-  const running = filteredActivities().filter((activity) => (
-    activity.sport === 'running' && Number.isFinite(activity.stats?.vo2max)
+  const withValue = filteredActivities().filter((activity) => (
+    activity.sport === card.sport
+    && Number.isFinite(activity.stats?.[card.valueKey])
   ));
-  const activities = running.filter((activity) => activity.vo2maxActive !== false);
-  const data = buildVo2maxTrend(activities);
+  const activities = card.active
+    ? withValue.filter((activity) => activity.vo2maxActive !== false)
+    : withValue;
+  const data = buildVo2maxTrend(activities, {
+    sport: card.sport,
+    valueKey: card.valueKey,
+  });
   if (!data.points.length) {
-    box.innerHTML = running.length
-      ? '<p class="trend-empty">No active runs are visible in the selected filters'
-        + ` (${activities.length} active of ${running.length} runs).`
-        + ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button></p>'
-      : '<p class="trend-empty">No running activities with a VO2max value match the table filters.</p>';
+    const empty = withValue.length && card.active
+      ? card.emptyNoActive(activities.length, withValue.length)
+      : card.emptyNoValue;
+    box.innerHTML = `<p class="trend-empty">${empty}`
+      + (withValue.length
+        ? ' <button class="btn btn-sm" type="button" data-clear-trend-range>Clear X/Y limits</button>'
+        : '')
+      + '</p>';
     box.querySelector('[data-clear-trend-range]')?.addEventListener('click', () => {
       for (const selector of [
-        '#vo2max-trend-date-min', '#vo2max-trend-date-max',
-        '#vo2max-trend-min', '#vo2max-trend-max',
+        `#${card.dateMinId}`, `#${card.dateMaxId}`,
+        `#${card.minId}`, `#${card.maxId}`,
       ]) {
         const input = document.querySelector(selector);
         if (input) input.value = '';
       }
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     });
     return;
   }
@@ -15808,8 +16323,8 @@ function renderVo2maxTrend() {
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const single = data.maxDay === data.minDay;
-  const dateMinInput = document.querySelector('#vo2max-trend-date-min');
-  const dateMaxInput = document.querySelector('#vo2max-trend-date-max');
+  const dateMinInput = document.querySelector(`#${card.dateMinId}`);
+  const dateMaxInput = document.querySelector(`#${card.dateMaxId}`);
   const customDateMin = trendDayFromDateValue(dateMinInput?.value);
   const customDateMax = trendDayFromDateValue(dateMaxInput?.value);
   const hasDateMin = Number.isFinite(customDateMin);
@@ -15853,8 +16368,8 @@ function renderVo2maxTrend() {
     yMax += pad;
   }
 
-  const minInput = document.querySelector('#vo2max-trend-min');
-  const maxInput = document.querySelector('#vo2max-trend-max');
+  const minInput = document.querySelector(`#${card.minId}`);
+  const maxInput = document.querySelector(`#${card.maxId}`);
   const hasMin = Boolean(minInput && minInput.value.trim() !== '');
   const hasMax = Boolean(maxInput && maxInput.value.trim() !== '');
   const customMin = hasMin ? Number(minInput.value) : NaN;
@@ -15873,7 +16388,7 @@ function renderVo2maxTrend() {
       if (yMin >= yMax) yMin = yMax - 1;
     }
   }
-  const clipId = 'vo2max-trend-clip';
+  const clipId = card.clipId;
   const yFor = (value) => top
     + ((yMax - value) / Math.max(0.001, yMax - yMin)) * plotHeight;
 
@@ -15912,13 +16427,13 @@ function renderVo2maxTrend() {
     yFor,
   );
   const legendMarkup = '<div class="trend-legend">'
-    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} runs</span>`
+    + `<span><i class="trend-key trend-key-dot"></i>${data.points.length} ${card.legendNoun}</span>`
     + '<span><i class="trend-key trend-key-rolling"></i>30-day average</span>'
     + '</div>';
 
   box.innerHTML = `<svg class="trend-svg" width="${width}" height="${height}"`
     + ` viewBox="0 0 ${width} ${height}"`
-    + ` role="img" aria-label="VO2max over time with dots and 30-day average">`
+    + ` role="img" aria-label="${card.ariaLabel}">`
     + `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}"`
     + ` width="${plotWidth}" height="${plotHeight}"></rect></clipPath></defs>`
     + `<g>${grid.join('')}</g>`
@@ -15950,12 +16465,12 @@ function renderVo2maxTrend() {
       const min = Math.min(startDay, endDay);
       if (dateMinInput) dateMinInput.value = isoDay(min);
       if (dateMaxInput) dateMaxInput.value = isoDay(min + span);
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     };
     const clearRange = () => {
       if (dateMinInput) dateMinInput.value = '';
       if (dateMaxInput) dateMaxInput.value = '';
-      renderVo2maxTrend();
+      renderVo2maxTrend(card);
     };
     const hideGuide = () => {
       guideLine?.classList.remove('is-visible');
@@ -16071,7 +16586,7 @@ function renderVo2maxTrend() {
       if (!tooltip) return;
       tooltip.innerHTML = `<div class="trend-tt-date">${escapeHtml(fmtDate(point.activity.date))}</div>`
         + `<div class="trend-tt-name">${escapeHtml(point.activity.name)}</div>`
-        + '<div class="trend-tt-row"><span>Run VO2max</span>'
+        + `<div class="trend-tt-row"><span>${card.tooltipLabel}</span>`
         + `<b>${point.value.toFixed(1)}</b></div>`
         + '<div class="trend-tt-row"><span>30-day average</span>'
         + `<b>${Number.isFinite(rolling?.value) ? rolling.value.toFixed(1) : '—'}</b></div>`;
@@ -16856,6 +17371,18 @@ async function renderBikeCompareWindow() {
   } catch (error) {
     console.warn('Workout templates unavailable', error);
   }
+  const athleteProfile = await loadAthleteProfile().catch(() => null);
+  const cyclingVo2max = new Map();
+  for (const activity of selected) {
+    const options = {
+      weightKg: athleteProfile?.weightKg,
+      restingHr: athleteProfile?.restingHr,
+      maxHr: maxHrAt(athleteProfile, activity.date),
+    };
+    const estimate = estimateCyclingVo2max(activity, options);
+    estimate.windows = cyclingVo2maxWindows(activity, options);
+    cyclingVo2max.set(activity.id, estimate);
+  }
   const win = context.win;
   win.document.open();
   win.document.write(buildBikeCompareHtml(selected, {
@@ -16863,6 +17390,7 @@ async function renderBikeCompareWindow() {
     palette: activeFocusPalette(),
     templates: workoutData.templates,
     attachments: workoutData.attachments,
+    cyclingVo2max,
   }));
   win.document.close();
   win.focus();
@@ -17265,6 +17793,28 @@ function applyLoadedOverride(activity, athleteProfile, settings) {
   return true;
 }
 
+function applyCyclingSummaryVo2max(activity, athleteProfile) {
+  if (!activity || activity.sport !== 'cycling') return;
+  const stats = activity.stats;
+  if (!stats) return;
+  const session = activity.session || {};
+  const power = Number.isFinite(stats.avgPower)
+    ? stats.avgPower
+    : (Number.isFinite(session.avgPower) ? session.avgPower : null);
+  const hr = Number.isFinite(stats.avgHr)
+    ? stats.avgHr
+    : (Number.isFinite(session.avgHr) ? session.avgHr : null);
+  const value = cyclingVo2maxFromAverages({
+    power,
+    hr,
+    weightKg: athleteProfile?.weightKg,
+    restingHr: athleteProfile?.restingHr,
+    maxHr: maxHrAt(athleteProfile, activity.date),
+  });
+  if (Number.isFinite(value)) stats.cyclingVo2max = value;
+  else delete stats.cyclingVo2max;
+}
+
 async function applyAllActivityOverrides() {
   await loadActivityOverrides();
   const [athleteProfile, { settings }] = await Promise.all([
@@ -17274,17 +17824,22 @@ async function applyAllActivityOverrides() {
   const options = vo2maxOptions(settings);
   for (const activity of state.activities) {
     applyLoadedOverride(activity, athleteProfile, settings);
-    if (activity.sport !== 'running') continue;
-    const value = activityVo2max(
-      activity,
-      maxHrAt(athleteProfile, activity.date),
-      options,
-    );
-    if (Number.isFinite(value)) {
-      activity.stats = activity.stats || {};
-      activity.stats.vo2max = value;
+    if (activity.sport === 'running') {
+      const value = activityVo2max(
+        activity,
+        maxHrAt(athleteProfile, activity.date),
+        options,
+      );
+      if (Number.isFinite(value)) {
+        activity.stats = activity.stats || {};
+        activity.stats.vo2max = value;
+      }
+    } else if (activity.sport === 'cycling') {
+      applyCyclingSummaryVo2max(activity, athleteProfile);
     }
-    if (activity.summary) activity.summary = buildActivitySummary(activity);
+    if (activity.summary && (activity.sport === 'running' || activity.sport === 'cycling')) {
+      activity.summary = buildActivitySummary(activity);
+    }
   }
 }
 
@@ -17990,6 +18545,8 @@ async function handleFiles(fileList) {
               maxHrAt(athleteProfile, activity.date),
               vo2maxOptions(settings),
             );
+          } else if (activity.sport === 'cycling') {
+            applyCyclingSummaryVo2max(activity, athleteProfile);
           }
           activity.summary = buildActivitySummary(activity);
           activity.detailLoaded = true;
@@ -18592,7 +19149,9 @@ function bindEvents() {
   }
   document.querySelector('#activity-editor-form')?.addEventListener('submit', saveActivityEditor);
   document.querySelector('#activity-editor-clear')?.addEventListener('click', clearActivityEditorOverride);
-  for (const input of document.querySelectorAll('#vo2max-trend-stage input')) {
+  for (const input of document.querySelectorAll(
+    '#vo2max-trend-stage input, #cycling-vo2max-trend-stage input',
+  )) {
     input.addEventListener('input', renderVo2maxTrend);
     input.addEventListener('change', renderVo2maxTrend);
   }
